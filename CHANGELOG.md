@@ -1,5 +1,9 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.49.3 – 2026-11-25
+
+- Strona główna, atuty pod wstępem: „Wysyłka w 48 h” → „Wysyłka dziś – zamów do 15:00” (także w zapisanych ustawieniach, jednorazowo).
+
 ## 3.49.2 – 2026-11-25
 
 - Zwrot: wszędzie 14 dni. Opis strony głównej w Google („…14 dni na zwrot…”), także w danych strukturalnych Yoast (WebPage) – zamiast starego „Zwrot do 30 dni”. Jednorazowo: „30 dni” przy zwrocie/wymianie w zapisanych ustawieniach strony → 14 dni.

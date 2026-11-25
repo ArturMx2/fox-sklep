@@ -36,7 +36,7 @@ function fx_home_seo_defaults( $home ) {
 		'seo_desc'         => 'Oficjalny sklep FOX Racing: kaski, odzież i ochraniacze na motocross, enduro i MTB. Wysyłka tego samego dnia, 14 dni na zwrot, sklep pod Wrocławiem.',
 		'seo_h1'           => 'Sklep FOX Racing – sprzęt na crossa, enduro i MTB',
 		'seo_lead'         => 'Oficjalny sklep FOX Racing w Polsce: kaski, odzież i ochraniacze na motocross, enduro i rower. Produkty z etykietą „Wysyłka dziś” wysyłamy tego samego dnia przy zamówieniu do 15:00, a sklep stacjonarny czeka pod Wrocławiem.',
-		'seo_points'       => "Wysyłka w 48 h\nDarmowa dostawa od 300 zł\n14 dni na zwrot lub wymianę rozmiaru\nSklep stacjonarny pod Wrocławiem",
+		'seo_points'       => "Wysyłka dziś – zamów do 15:00\nDarmowa dostawa od 300 zł\n14 dni na zwrot lub wymianę rozmiaru\nSklep stacjonarny pod Wrocławiem",
 		'hub_moto_title'   => 'Sklep crossowy i enduro',
 		'hub_moto_sub'     => 'Wszystko na tor i w teren – od kasku po buty.',
 		'hub_moto_links'   => "Kaski Fox na crossa i enduro | {$home}{$c}off-road/kaski/\nStroje na crossa Fox | {$home}{$c}off-road/odziez-motocross/stroj-na-crossa/\nButy crossowe Fox | {$home}{$c}off-road/buty/\nZbroje i ochraniacze na crossa | {$home}{$c}off-road/ochraniacze/\nGogle crossowe Fox | {$home}{$c}off-road/gogle/\nRękawice na crossa | {$home}{$c}off-road/rekawiczki-fox/\nOdzież enduro i motocross | {$home}{$c}off-road/odziez-motocross/\nAkcesoria na crossa | {$home}{$c}off-road/akcesoria/",
@@ -376,4 +376,17 @@ add_filter( 'wpseo_schema_webpage', function ( $data ) {
 		$data['description'] = fx_mod( 'seo_desc' );
 	}
 	return $data;
+} );
+
+/* Jednorazowo (25.11.2026): atut „Wysyłka w 48 h” → „Wysyłka dziś – zamów do 15:00”. */
+add_action( 'admin_init', function () {
+	if ( get_option( 'fx_home_mig_2511c' ) ) {
+		return;
+	}
+	update_option( 'fx_home_mig_2511c', 1, false );
+	$pts = get_theme_mod( 'fx_seo_points', null );
+	if ( is_string( $pts ) && preg_match( '/^Wysyłka w 48\s*h$/mu', $pts ) ) {
+		set_theme_mod( 'fx_seo_points', preg_replace( '/^Wysyłka w 48\s*h$/mu', 'Wysyłka dziś – zamów do 15:00', $pts ) );
+	}
+	do_action( 'litespeed_purge_all' );
 } );
