@@ -35,7 +35,7 @@ function fx_home_seo_defaults( $home ) {
 		'seo_title'        => 'Oficjalny sklep FOX Racing – sklep crossowy, enduro i MTB',
 		'seo_desc'         => 'Oficjalny sklep FOX Racing: kaski, odzież i ochraniacze na motocross, enduro i MTB. Wysyłka tego samego dnia, zwrot do 30 dni, sklep pod Wrocławiem.',
 		'seo_h1'           => 'Sklep FOX Racing – sprzęt na crossa, enduro i MTB',
-		'seo_lead'         => 'Oficjalny sklep FOX Racing w Polsce: kaski, odzież i ochraniacze na motocross, enduro i rower. Produkty z magazynu wysyłamy tego samego dnia, a sklep stacjonarny czeka pod Wrocławiem.',
+		'seo_lead'         => 'Oficjalny sklep FOX Racing w Polsce: kaski, odzież i ochraniacze na motocross, enduro i rower. Produkty z etykietą „Wysyłka dziś” wysyłamy tego samego dnia przy zamówieniu do 15:00, a sklep stacjonarny czeka pod Wrocławiem.',
 		'seo_points'       => "Wysyłka w 48 h\nDarmowa dostawa od 300 zł\n14 dni na zwrot lub wymianę rozmiaru\nSklep stacjonarny pod Wrocławiem",
 		'hub_moto_title'   => 'Sklep crossowy i enduro',
 		'hub_moto_sub'     => 'Wszystko na tor i w teren – od kasku po buty.',
@@ -59,7 +59,7 @@ function fx_home_seo_defaults( $home ) {
 			. "Czym różnią się kaski Fox V1, V2 i V3? | <a href=\"{$home}{$c}off-road/kaski/v1/\">Fox V1</a> to kask na start i do rekreacyjnej jazdy, <a href=\"{$home}{$c}off-road/kaski/v2/\">V2</a> – wybór dla regularnie jeżdżących, a <a href=\"{$home}{$c}off-road/kaski/v3/\">V3</a> i V3 RS to topowe, najlżejsze kaski wyczynowe. Wszystkie modele znajdziesz w kategorii <a href=\"{$home}{$c}off-road/kaski/\">kaski Fox</a>.\n"
 			. "Co wchodzi w skład stroju na crossa? | <a href=\"{$home}{$c}off-road/odziez-motocross/stroj-na-crossa/\">Strój na crossa</a> to koszulka (bluza) i spodnie w tej samej grafice, najczęściej z rękawicami. U nas zbudujesz komplet jednym kliknięciem, wybierając rozmiar każdej części osobno.\n"
 			. "Czy macie odzież rowerową Fox MTB? | Tak – <a href=\"{$home}{$c}rowerowy/kaski-odziez-mtb/\">kaski MTB</a> (full face Proframe i Rampage oraz kaski otwarte), ochraniacze, koszulki, spodenki, rękawice i <a href=\"{$home}{$c}rowerowy/akcesoria-rowerowy/\">akcesoria rowerowe</a> Fox.\n"
-			. "Ile trwa dostawa i jak zwrócić produkt? | Zamówienia wysyłamy w 48 godzin (InPost lub kurier DPD), dostawa jest darmowa od 300 zł. Masz 14 dni na zwrot lub wymianę rozmiaru.",
+			. "Ile trwa dostawa i jak zwrócić produkt? | Produkty z etykietą „Wysyłka dziś” (dostępne w naszym sklepie w Mokronosie Dolnym) wysyłamy tego samego dnia, jeśli zamówisz do 15:00. Pozostałe zamówienia wysyłamy w 48 godzin – termin wysyłki widzisz na karcie produktu. Dostawa InPost lub kurierem DPD, darmowa od 300 zł. Masz 14 dni na zwrot lub wymianę rozmiaru.",
 		'about_title'      => 'FOX.SKLEP.PL – najnowsze kolekcje, szeroki wybór, fachowe doradztwo.',
 		'seo_text'         => '<p>W naszym sklepie Fox czeka na Was szeroka gama produktów, w tym odzież i akcesoria enduro, cross i rowerowe. Ponad 10 lat doświadczenia. Zawsze stawiamy na jakość i satysfakcję naszych klientów, dlatego sprzedajemy tylko oryginalne produkty, które objęte są gwarancją. Poza tym zapewniamy fachowe doradztwo na infolinii oraz dostawę w 48 godziny.</p>'
 			. '<p>FOX Racing to marka, która od 1974 roku ubiera zawodników motocrossu, a dziś także rowerzystów MTB na całym świecie. FOX.SKLEP.PL od ponad 10 lat sprzedaje wyłącznie oryginalne produkty FOX z gwarancją – w sklepie internetowym i stacjonarnym pod Wrocławiem.</p>'
@@ -67,7 +67,7 @@ function fx_home_seo_defaults( $home ) {
 			. '<h3>Sprzęt na crossa i enduro</h3><p>Kompletujesz sprzęt na tor albo w teren? Dobierzesz u nas <a href="' . $home . $c . 'off-road/kaski/">kask Fox</a> – od modelu V1 po V3 RS, <a href="' . $home . $c . 'off-road/odziez-motocross/stroj-na-crossa/">strój na crossa</a> w jednej grafice, <a href="' . $home . $c . 'off-road/buty/">buty crossowe</a> Instinct, Comp i Motion, <a href="' . $home . $c . 'off-road/ochraniacze/">zbroję i ochraniacze</a>, gogle oraz rękawice. Doradzimy, jak zestawić rozmiary, żeby kask, buzer i buty pracowały razem.</p>'
 			. '<h3>Odzież rowerowa Fox MTB</h3><p>Dla rowerzystów mamy <a href="' . $home . $c . 'rowerowy/">odzież rowerową Fox</a> na enduro, trail i downhill: kaski full face Proframe i Rampage, lekkie kaski otwarte, ochraniacze kolan i łokci, koszulki, spodenki oraz akcesoria rowerowe.</p>'
 			. '<h3>Odzież Fox na co dzień</h3><p>Poza trasą – <a href="' . $home . $c . 'fox/odziez/bluzy-odziez-codz/">bluzy Fox</a>, kurtki, koszulki i czapki z kolekcji casual, które noszą fani motosportu na co dzień.</p>'
-			. '<h3>Dlaczego warto u nas kupić</h3><p>Wysyłka w 48 godzin, darmowa dostawa od 300 zł, 14 dni na zwrot lub wymianę rozmiaru i pomoc w doborze rozmiaru – telefonicznie albo na miejscu w sklepie w Mokronosie Dolnym.</p>',
+			. '<h3>Dlaczego warto u nas kupić</h3><p>Produkty z etykietą „Wysyłka dziś” wysyłamy tego samego dnia przy zamówieniu do 15:00, pozostałe w 48 godzin. Darmowa dostawa od 300 zł, 14 dni na zwrot lub wymianę rozmiaru i pomoc w doborze rozmiaru – telefonicznie albo na miejscu w sklepie w Mokronosie Dolnym.</p>',
 		'store_text'       => 'Przymierz kask, buty albo strój na crossa przed zakupem – doradzimy rozmiar. Dojazd: zjazd z autostrady A8 pod Wrocławiem.',
 		'store_name'       => 'FOX.SKLEP.PL – sklep stacjonarny',
 		'store_street'     => 'ul. Stawowa 33A',
@@ -313,6 +313,26 @@ add_action( 'admin_init', function () {
 		}
 		if ( in_array( trim( (string) $cur ), $vals, true ) ) {
 			set_theme_mod( 'fx_' . $k, $d[ $k ] );
+		}
+	}
+	do_action( 'litespeed_purge_all' );
+} );
+
+/* Jednorazowo (25.11.2026): wysyłka „tego samego dnia” = produkty z etykietą „Wysyłka dziś”, zamówienie do 15:00 – FAQ i wstęp. */
+add_action( 'admin_init', function () {
+	if ( get_option( 'fx_home_mig_2511' ) ) {
+		return;
+	}
+	update_option( 'fx_home_mig_2511', 1, false );
+	$swap = array(
+		'faq'      => array( 'Zamówienia wysyłamy w 48 godzin (InPost lub kurier DPD), dostawa jest darmowa od 300 zł.', 'Produkty z etykietą „Wysyłka dziś” (dostępne w naszym sklepie w Mokronosie Dolnym) wysyłamy tego samego dnia, jeśli zamówisz do 15:00. Pozostałe zamówienia wysyłamy w 48 godzin – termin wysyłki widzisz na karcie produktu. Dostawa InPost lub kurierem DPD, darmowa od 300 zł.' ),
+		'seo_text' => array( '<p>Wysyłka w 48 godzin, darmowa dostawa od 300 zł,', '<p>Produkty z etykietą „Wysyłka dziś” wysyłamy tego samego dnia przy zamówieniu do 15:00, pozostałe w 48 godzin. Darmowa dostawa od 300 zł,' ),
+		'seo_lead' => array( 'Produkty z magazynu wysyłamy tego samego dnia, a sklep stacjonarny czeka pod Wrocławiem.', 'Produkty z etykietą „Wysyłka dziś” wysyłamy tego samego dnia przy zamówieniu do 15:00, a sklep stacjonarny czeka pod Wrocławiem.' ),
+	);
+	foreach ( $swap as $k => $pair ) {
+		$cur = get_theme_mod( 'fx_' . $k, null );
+		if ( is_string( $cur ) && false !== strpos( $cur, $pair[0] ) ) {
+			set_theme_mod( 'fx_' . $k, str_replace( $pair[0], $pair[1], $cur ) );
 		}
 	}
 	do_action( 'litespeed_purge_all' );

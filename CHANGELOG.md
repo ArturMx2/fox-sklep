@@ -1,5 +1,10 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.49.1 – 2026-11-25
+
+- Strona główna – wysyłka opisana zgodnie z prawdą: produkty z etykietą „Wysyłka dziś” (sklep w Mokronosie Dolnym) wysyłamy tego samego dnia przy zamówieniu do 15:00, pozostałe w 48 godzin. Zmienione: FAQ („Ile trwa dostawa…”), wstęp pod H1 i tekst „O sklepie”.
+- Jednorazowa podmiana w zapisanych ustawieniach (tylko gdy jest jeszcze stary tekst).
+
 ## 3.49.0 – 2026-11-24
 
 - Strona główna pod Search Console:
