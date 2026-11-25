@@ -1,5 +1,10 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.49.2 – 2026-11-25
+
+- Zwrot: wszędzie 14 dni. Opis strony głównej w Google („…14 dni na zwrot…”), także w danych strukturalnych Yoast (WebPage) – zamiast starego „Zwrot do 30 dni”. Jednorazowo: „30 dni” przy zwrocie/wymianie w zapisanych ustawieniach strony → 14 dni.
+- FAQ: nowe pytanie „Jak odstąpić od umowy i zwrócić produkt?” – co uznajemy za zgłoszenie (e-mail kontakt@enduro.sklep.pl, formularz online z linku po odbiorze, papierowy formularz w paczce – dzień doręczenia), samo nadanie paczki bez zgłoszenia – nie. Dopisywane do zapisanego FAQ, jeśli go nie ma.
+
 ## 3.49.1 – 2026-11-25
 
 - Strona główna – wysyłka opisana zgodnie z prawdą: produkty z etykietą „Wysyłka dziś” (sklep w Mokronosie Dolnym) wysyłamy tego samego dnia przy zamówieniu do 15:00, pozostałe w 48 godzin. Zmienione: FAQ („Ile trwa dostawa…”), wstęp pod H1 i tekst „O sklepie”.
