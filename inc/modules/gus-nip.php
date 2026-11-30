@@ -29,7 +29,7 @@ function fx_gus_key() {
 }
 
 function fx_gus_test_on() {
-	return (bool) get_option( 'fx_gus_test', 0 ) || ( function_exists( 'fx_tool' ) && fx_gus_test_on() );
+	return (bool) get_option( 'fx_gus_test', 0 ) || ( function_exists( 'fx_tool' ) && fx_tool( 'gus_test' ) );
 }
 
 /** [ adres usługi, klucz ] albo null (brak klucza). */
