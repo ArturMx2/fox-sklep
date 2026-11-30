@@ -1,5 +1,12 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.50.0 – 2026-11-30
+
+- Zamówienie – dane firmy po NIP: przy polu NIP przycisk „Pobierz dane z GUS” (i automatycznie po wpisaniu poprawnego NIP, gdy nazwa firmy jest pusta) – uzupełnia nazwę firmy, ulicę, kod i miasto.
+  - Źródło: GUS BIR1.1 (klucz: stała FOX_GUS_KEY w wp-config.php albo Dostosuj → Narzędzia sklepu); zapasowo wykaz podatników VAT (MF, tylko czynni płatnicy VAT).
+  - Opcja „środowisko testowe GUS” do sprawdzenia działania (dane fikcyjne).
+  - Wynik pamiętany 7 dni na NIP, najwyżej 10 sprawdzeń na 10 minut z jednego adresu; do GUS/MF idzie tylko NIP.
+
 ## 3.49.3 – 2026-11-25
 
 - Strona główna, atuty pod wstępem: „Wysyłka w 48 h” → „Wysyłka dziś – zamów do 15:00” (także w zapisanych ustawieniach, jednorazowo).
