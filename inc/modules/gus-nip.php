@@ -19,12 +19,25 @@ define( 'FX_GUS_PROD', 'https://wyszukiwarkaregon.stat.gov.pl/wsBIR/UslugaBIRzew
 define( 'FX_GUS_TEST', 'https://wyszukiwarkaregontest.stat.gov.pl/wsBIR/UslugaBIRzewnPubl.svc' );
 define( 'FX_GUS_TEST_KEY', 'abcde12345abcde12345' ); // publiczny klucz środowiska testowego GUS (z dokumentacji)
 
+/** Klucz: wp-config (FOX_GUS_KEY) → panel WooCommerce → Dane firmy (GUS) → dawne pole w Dostosuj. */
+function fx_gus_key() {
+	if ( defined( 'FOX_GUS_KEY' ) && FOX_GUS_KEY ) {
+		return (string) FOX_GUS_KEY;
+	}
+	$k = trim( (string) get_option( 'fx_gus_key', '' ) );
+	return '' !== $k ? $k : ( function_exists( 'fx_tool' ) ? trim( (string) fx_tool( 'gus_key' ) ) : '' );
+}
+
+function fx_gus_test_on() {
+	return (bool) get_option( 'fx_gus_test', 0 ) || ( function_exists( 'fx_tool' ) && fx_gus_test_on() );
+}
+
 /** [ adres usługi, klucz ] albo null (brak klucza). */
 function fx_gus_conf() {
-	if ( function_exists( 'fx_tool' ) && fx_tool( 'gus_test' ) ) {
+	if ( fx_gus_test_on() ) {
 		return array( FX_GUS_TEST, FX_GUS_TEST_KEY );
 	}
-	$key = defined( 'FOX_GUS_KEY' ) ? (string) FOX_GUS_KEY : ( function_exists( 'fx_tool' ) ? trim( (string) fx_tool( 'gus_key' ) ) : '' );
+	$key = fx_gus_key();
 	return '' !== $key ? array( FX_GUS_PROD, $key ) : null;
 }
 
@@ -170,7 +183,7 @@ add_action( 'wc_ajax_fx_nip_lookup', function () {
 	if ( ! function_exists( 'fx_nip_valid' ) || ! preg_match( '/^\d{10}$/', $nip ) || ! fx_nip_valid( $nip ) ) {
 		wp_send_json_error( array( 'message' => 'Sprawdź numer NIP – powinien mieć 10 cyfr.' ) );
 	}
-	$ck  = 'fx_nip_' . $nip . ( fx_tool( 'gus_test' ) ? '_t' : '' );
+	$ck  = 'fx_nip_' . $nip . ( fx_gus_test_on() ? '_t' : '' );
 	$hit = get_transient( $ck );
 	if ( is_array( $hit ) ) {
 		wp_send_json_success( $hit );
@@ -183,7 +196,7 @@ add_action( 'wc_ajax_fx_nip_lookup', function () {
 	}
 	set_transient( $rk, $used + 1, 10 * MINUTE_IN_SECONDS );
 	$res = fx_gus_lookup( $nip );
-	if ( ! $res && ! fx_tool( 'gus_test' ) ) {
+	if ( ! $res && ! fx_gus_test_on() ) {
 		$mf  = fx_mf_lookup( $nip );
 		$res = $mf ? $mf : ( false === $res || false === $mf ? false : null );
 	}
@@ -248,3 +261,99 @@ add_action( 'woocommerce_after_checkout_form', function () {
 	</script>
 	<?php
 }, 20 );
+
+/* =====================================================================
+ * Panel: WooCommerce → Dane firmy (GUS) – klucz, tryb testowy, sprawdzenie połączenia
+ * ===================================================================== */
+add_action( 'admin_menu', function () {
+	add_submenu_page( 'woocommerce', 'Dane firmy po NIP (GUS)', 'Dane firmy (GUS)', 'manage_woocommerce', 'fx-gus', 'fx_gus_page' );
+}, 61 );
+
+add_action( 'admin_post_fx_gus_save', function () {
+	if ( ! current_user_can( 'manage_woocommerce' ) || ! check_admin_referer( 'fx_gus_save' ) ) {
+		wp_die( 'Brak uprawnień.' );
+	}
+	$key = isset( $_POST['gus_key'] ) ? preg_replace( '/[^A-Za-z0-9]/', '', (string) wp_unslash( $_POST['gus_key'] ) ) : ''; // phpcs:ignore
+	if ( '' !== $key ) {
+		update_option( 'fx_gus_key', $key, false ); // puste pole = klucz bez zmian
+	}
+	if ( ! empty( $_POST['gus_del'] ) ) {
+		delete_option( 'fx_gus_key' );
+	}
+	update_option( 'fx_gus_test', empty( $_POST['gus_test'] ) ? 0 : 1, false );
+	if ( function_exists( 'set_theme_mod' ) ) {
+		set_theme_mod( 'fx_t_gus_test', false ); // tryb testowy tylko z tego panelu
+	}
+	wp_safe_redirect( admin_url( 'admin.php?page=fx-gus&saved=1' ) );
+	exit;
+} );
+
+add_action( 'wp_ajax_fx_gus_check', function () {
+	if ( ! current_user_can( 'manage_woocommerce' ) || ! check_ajax_referer( 'fx_gus_check', 'nonce', false ) ) {
+		wp_send_json_error( 'Brak uprawnień.' );
+	}
+	$nip  = isset( $_POST['nip'] ) ? preg_replace( '/\D/', '', (string) wp_unslash( $_POST['nip'] ) ) : ''; // phpcs:ignore
+	$conf = fx_gus_conf();
+	$out  = array();
+	if ( ! $conf ) {
+		$out[] = 'GUS: brak klucza.';
+	} else {
+		$t0    = microtime( true );
+		$sid   = fx_gus_sid( $conf, true );
+		$out[] = '' !== $sid ? 'GUS: logowanie OK (' . ( fx_gus_test_on() ? 'środowisko testowe' : 'produkcja' ) . ', ' . round( microtime( true ) - $t0, 1 ) . ' s).' : 'GUS: brak połączenia albo zły klucz – serwer sklepu nie zalogował się do GUS.';
+		if ( '' !== $sid && preg_match( '/^\d{10}$/', $nip ) ) {
+			$r     = fx_gus_lookup( $nip );
+			$out[] = $r ? 'GUS – ' . $nip . ': ' . $r['name'] . ', ' . $r['street'] . ', ' . $r['postcode'] . ' ' . $r['city'] : ( false === $r ? 'GUS – ' . $nip . ': nie znaleziono.' : 'GUS – ' . $nip . ': błąd zapytania.' );
+		}
+	}
+	if ( preg_match( '/^\d{10}$/', $nip ) && ! fx_gus_test_on() ) {
+		$m     = fx_mf_lookup( $nip );
+		$out[] = $m ? 'Wykaz VAT (MF): ' . $m['name'] . ', ' . $m['street'] . ', ' . $m['postcode'] . ' ' . $m['city'] : ( false === $m ? 'Wykaz VAT (MF): nie znaleziono (firma nie jest czynnym płatnikiem VAT).' : 'Wykaz VAT (MF): brak połączenia.' );
+	}
+	wp_send_json_success( implode( "\n", $out ) );
+} );
+
+function fx_gus_page() {
+	$has  = '' !== fx_gus_key();
+	$cfg  = defined( 'FOX_GUS_KEY' ) && FOX_GUS_KEY;
+	$mask = $has ? substr( fx_gus_key(), 0, 4 ) . str_repeat( '•', 8 ) . substr( fx_gus_key(), -3 ) : '';
+	?>
+	<div class="wrap">
+		<h1>Dane firmy po NIP (GUS)</h1>
+		<p>W zamówieniu, przy fakturze na firmę, klient wpisuje NIP, a sklep sam uzupełnia nazwę firmy i adres – z GUS (baza REGON), a gdy GUS nie odpowiada, z wykazu podatników VAT.</p>
+		<?php if ( isset( $_GET['saved'] ) ) : // phpcs:ignore ?><div class="notice notice-success"><p>Zapisano.</p></div><?php endif; ?>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+			<input type="hidden" name="action" value="fx_gus_save">
+			<?php wp_nonce_field( 'fx_gus_save' ); ?>
+			<table class="form-table" role="presentation">
+				<tr>
+					<th scope="row"><label for="gus_key">Klucz użytkownika GUS</label></th>
+					<td>
+						<?php if ( $cfg ) : ?>
+							<p>Klucz jest ustawiony w pliku wp-config.php (<code><?php echo esc_html( $mask ); ?></code>) – to pole jest pomijane.</p>
+						<?php else : ?>
+							<input type="password" id="gus_key" name="gus_key" class="regular-text" autocomplete="off" placeholder="<?php echo $has ? esc_attr( 'zapisany: ' . $mask ) : 'wklej klucz z maila od GUS'; ?>">
+							<p class="description"><?php echo $has ? 'Klucz jest zapisany. Puste pole = bez zmian.' : 'Klucz z maila „dane dostępowe do środowiska produkcyjnego usługi BIR1”.'; ?></p>
+							<?php if ( $has && get_option( 'fx_gus_key' ) ) : ?><label><input type="checkbox" name="gus_del" value="1"> usuń zapisany klucz</label><?php endif; ?>
+						<?php endif; ?>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row">Tryb testowy</th>
+					<td><label><input type="checkbox" name="gus_test" value="1" <?php checked( fx_gus_test_on() ); ?>> środowisko testowe GUS (dane fikcyjne – tylko do sprawdzenia, potem wyłącz)</label></td>
+				</tr>
+			</table>
+			<?php submit_button( 'Zapisz' ); ?>
+		</form>
+
+		<h2>Sprawdź połączenie</h2>
+		<p><input type="text" id="fx-gus-nip" class="regular-text" placeholder="NIP do sprawdzenia (opcjonalnie)" inputmode="numeric"> <button type="button" class="button" id="fx-gus-go">Sprawdź</button></p>
+		<pre id="fx-gus-out" style="background:#fff;border:1px solid #dcdcde;padding:10px;max-width:760px;white-space:pre-wrap" hidden></pre>
+		<script>
+		(function(){var b=document.getElementById('fx-gus-go'),o=document.getElementById('fx-gus-out');b.addEventListener('click',function(){b.disabled=true;o.hidden=false;o.textContent='Sprawdzam…';
+		var f=new FormData();f.append('action','fx_gus_check');f.append('nonce',<?php echo wp_json_encode( wp_create_nonce( 'fx_gus_check' ) ); ?>);f.append('nip',document.getElementById('fx-gus-nip').value);
+		fetch(ajaxurl,{method:'POST',body:f,credentials:'same-origin'}).then(function(r){return r.json()}).then(function(r){o.textContent=r&&r.data?r.data:'Błąd.'}).catch(function(){o.textContent='Błąd połączenia z panelem.'}).then(function(){b.disabled=false})})})();
+		</script>
+	</div>
+	<?php
+}

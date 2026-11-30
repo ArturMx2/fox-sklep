@@ -1,5 +1,9 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.50.1 – 2026-11-30
+
+- Dane firmy po NIP: osobny panel WooCommerce → Dane firmy (GUS) – klucz (zapisany ukryty, pole puste = bez zmian, opcja usunięcia), tryb testowy i „Sprawdź połączenie” (logowanie do GUS, przykładowy NIP w GUS i w wykazie VAT). Pola przeniesione z Dostosuj → Narzędzia sklepu; stała FOX_GUS_KEY w wp-config.php nadal ma pierwszeństwo.
+
 ## 3.50.0 – 2026-11-30
 
 - Zamówienie – dane firmy po NIP: przy polu NIP przycisk „Pobierz dane z GUS” (i automatycznie po wpisaniu poprawnego NIP, gdy nazwa firmy jest pusta) – uzupełnia nazwę firmy, ulicę, kod i miasto.

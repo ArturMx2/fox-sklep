@@ -95,8 +95,6 @@ add_action( 'customize_register', function ( $wp ) {
 		'cod_max'          => array( 'number', 'Pobranie: maksymalna wartość zamówienia w zł (powyżej znika „Kurier pobranie” i płatność przy odbiorze; 0 = bez limitu)', 'absint' ),
 		'voucher_ids'      => array( 'text', 'Bony podarunkowe – ID produktów po przecinku. „E-Bon na email” pokazuje się tylko, gdy w koszyku są wyłącznie bony.', 'sanitize_text_field' ),
 		'no_locker'        => array( 'textarea', 'Bez Paczkomatu – frazy w nazwie produktu (jedna w linii). Produkt z taką frazą w nazwie: w koszyku znika Paczkomat, zostaje kurier i odbiór osobisty. Puste = wyłączone. Uwaga na za krótkie frazy („kask” zablokuje wszystkie kaski).', 'sanitize_textarea_field' ),
-		'gus_key'          => array( 'text', 'Dane firmy po NIP – klucz GUS (BIR1). Pewniej: stała FOX_GUS_KEY w wp-config.php (wtedy to pole jest pomijane). Puste = tylko wykaz podatników VAT (MF).', 'sanitize_text_field' ),
-		'gus_test'         => array( 'checkbox', 'Dane firmy po NIP – środowisko testowe GUS (dane fikcyjne, tylko do sprawdzenia działania)', 'fx_sanitize_bool' ),
 		'ship_cutoff'      => array( 'number', 'Godzina graniczna wysyłki tego samego dnia (używana, gdy nie ma ustawień „Termin wysyłki FOX”)', 'absint' ),
 		'stock_alerts'     => array( 'checkbox', 'Formularz „Powiadom mnie o dostępności” przy niedostępnych rozmiarach', 'fx_sanitize_bool' ),
 		'stock_alert_text' => array( 'textarea', 'Informacja pod formularzem powiadomienia (RODO)', 'sanitize_textarea_field' ),
