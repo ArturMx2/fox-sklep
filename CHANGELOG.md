@@ -1,5 +1,9 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.50.3 – 2026-12-01
+
+- Zestawy (strony kompletów, np. „FOX Titan Sport Junior zestaw ochraniaczy”) w kategoriach i na karcie znów pokazują cenę „Komplet od …” zamiast „Cena na zapytanie”; na karcie zestawu nie ma już przycisku „Zapytaj o cenę”. Moduł cen na zapytanie pomija strony kompletów (mają cenę 0 z założenia).
+
 ## 3.50.2 – 2026-11-30
 
 - Poprawka: panel „Dane firmy (GUS)” i pobieranie danych po NIP kończyły się krytycznym błędem (funkcja trybu testowego wywoływała samą siebie).

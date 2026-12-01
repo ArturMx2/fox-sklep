@@ -5,7 +5,8 @@
  * - produkt prosty / wariant z ceną 0 (albo pustą) – nie da się go dodać do koszyka (też gdy już był w koszyku);
  * - produkt wariantowy z częścią wariantów za 0 zł – te warianty są niekupowalne, zakres ceny liczy się bez nich,
  *   a po wybraniu takiego wariantu przycisk „Do koszyka” zamienia się w „Zapytaj o cenę”;
- * - zapytanie (telefon lub e-mail + wiadomość) idzie e-mailem do sklepu.
+ * - zapytanie (telefon lub e-mail + wiadomość) idzie e-mailem do sklepu;
+ * - strony kompletów (zestawów) pomijamy – ich cenę liczy moduł kompletów z cen części.
  *
  * @package foxsklep
  */
@@ -23,6 +24,10 @@ function fx_pa_zero_raw( $product ) {
 /** Produkt (także wariantowy) w całości „na zapytanie”. */
 function fx_pa_is_ask( $product ) {
 	if ( ! $product instanceof WC_Product ) {
+		return false;
+	}
+	// Strona kompletu (zestawu) ma cenę 0 z założenia – cenę „Komplet od …” liczy moduł kompletów z części.
+	if ( function_exists( 'fx_kit_is_page' ) && ! $product->is_type( 'variation' ) && fx_kit_is_page( $product ) ) {
 		return false;
 	}
 	if ( $product->is_type( 'variable' ) ) {
