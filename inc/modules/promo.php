@@ -35,14 +35,24 @@ function fx_promo_settings() {
 			'note'      => 1,
 			'rounding'  => '',   // '' = jak w „Przecenach Powerbike”; none | int | 99
 			'brands'    => 'FOX', // tylko te marki (po przecinku); puste = wszystkie
+			// Starsza kolekcja – stały rabat (także poza kampanią) dla produktów dodanych dawno temu.
+			'old_on'      => 0,
+			'old_pct'     => 15,
+			'old_days'    => 365,
+			'old_scope'   => 'shelf', // shelf = tylko rozmiary na półce; all = wszystkie
+			'old_label'   => 'Starsza kolekcja',
+			'old_ex_cats' => null,    // null = domyślnie ochraniacze (moto i rower)
 		);
 		$v = get_option( FX_PROMO_OPT, array() );
 		$s = array_merge( $d, is_array( $v ) ? $v : array() );
 		$s['ex_ids']  = array_map( 'intval', (array) $s['ex_ids'] );
 		$s['ex_cats'] = array_map( 'intval', (array) $s['ex_cats'] );
-		foreach ( array( 'pct_pb', 'pct_shelf', 'pct_rest' ) as $k ) {
+		foreach ( array( 'pct_pb', 'pct_shelf', 'pct_rest', 'old_pct' ) as $k ) {
 			$s[ $k ] = max( 0, min( 90, (float) $s[ $k ] ) );
 		}
+		$s['old_days']  = max( 30, (int) $s['old_days'] );
+		$s['old_scope'] = 'all' === $s['old_scope'] ? 'all' : 'shelf';
+		$s['old_ex_cats'] = is_array( $s['old_ex_cats'] ) ? array_map( 'intval', $s['old_ex_cats'] ) : null; // null = domyślne (fx_promo_old_ex_cats)
 	}
 	return $s;
 }
@@ -66,6 +76,78 @@ function fx_promo_active() {
 			&& ( ! $from || $now >= $from ) && ( ! $to || $now < $to );
 	}
 	return $on;
+}
+
+/** Reguła „Starsza kolekcja” włączona (działa cały czas, niezależnie od kampanii). */
+function fx_promo_old_on() {
+	$s = fx_promo_settings();
+	return ! empty( $s['old_on'] ) && $s['old_pct'] > 0;
+}
+
+/** Kampania albo „Starsza kolekcja” – czy jakikolwiek rabat z Przecen działa. */
+function fx_promo_any() {
+	return fx_promo_active() || fx_promo_old_on();
+}
+
+/** Granica wieku: produkty dodane przed tą chwilą (UTC) są „starszą kolekcją”. */
+function fx_promo_old_cutoff() {
+	static $c = null;
+	if ( null === $c ) {
+		$c = time() - fx_promo_settings()['old_days'] * DAY_IN_SECONDS;
+	}
+	return $c;
+}
+
+/** Kategorie wykluczone ze Starszej kolekcji; nieustawione = ochraniacze (moto i rower) z podkategoriami. */
+function fx_promo_old_ex_cats() {
+	static $ids = null;
+	$set = fx_promo_settings()['old_ex_cats'];
+	if ( is_array( $set ) ) {
+		return $set;
+	}
+	if ( null === $ids ) {
+		$found = array();
+		foreach ( array( 'ochraniacze', 'ochraniacze-akcesoria-rowerowy' ) as $slug ) {
+			$t = get_term_by( 'slug', $slug, 'product_cat' );
+			if ( $t ) {
+				$found[] = (int) $t->term_id;
+			}
+		}
+		if ( ! did_action( 'init' ) ) {
+			return $found; // kategorie jeszcze niezarejestrowane – nie zapamiętuj
+		}
+		$ids = $found;
+	}
+	return $ids;
+}
+
+/** Produkt główny objęty „Starszą kolekcją”: dodany dawniej niż próg, poza wykluczonymi kategoriami i bonami. */
+function fx_promo_old_ok( $parent_id ) {
+	static $cache = array();
+	$parent_id = (int) $parent_id;
+	if ( isset( $cache[ $parent_id ] ) ) {
+		return $cache[ $parent_id ];
+	}
+	if ( ! fx_promo_old_on() ) {
+		return $cache[ $parent_id ] = false;
+	}
+	$added = (int) get_post_time( 'U', true, $parent_id );
+	if ( ! $added || $added > fx_promo_old_cutoff() ) {
+		return $cache[ $parent_id ] = false;
+	}
+	$vouchers = function_exists( 'fx_tool' ) ? array_map( 'intval', explode( ',', (string) fx_tool( 'voucher_ids' ) ) ) : array();
+	if ( in_array( $parent_id, $vouchers, true ) ) {
+		return $cache[ $parent_id ] = false;
+	}
+	$ex = fx_promo_old_ex_cats();
+	if ( $ex ) {
+		foreach ( wc_get_product_cat_ids( $parent_id ) as $c ) {
+			if ( array_intersect( array_merge( array( (int) $c ), array_map( 'intval', get_ancestors( $c, 'product_cat' ) ) ), $ex ) ) {
+				return $cache[ $parent_id ] = false;
+			}
+		}
+	}
+	return $cache[ $parent_id ] = true;
 }
 
 /** Sztuk na półce (0 = brak albo moduł stanów sklepu wyłączony). */
@@ -165,12 +247,14 @@ function fx_promo_brand_ok( $parent_id, $title = null ) {
 }
 
 /**
- * Rabat dla wariantu / produktu prostego: [ procent, źródło ('pb'|'shelf'|'rest'), procent bez półki ].
- * [0, '', 0] = bez rabatu.
+ * Rabat dla wariantu / produktu prostego: [ procent, źródło, procent bez półki ].
+ * Źródła: 'pb' | 'shelf' | 'rest' (kampania), 'old' | 'oldshelf' (Starsza kolekcja; 'oldshelf' – tylko sztuki z półki).
+ * [0, '', 0] = bez rabatu. Wygrywa największy rabat.
  */
 function fx_promo_rule( $product ) {
 	$none = array( 0, '', 0 );
-	if ( ! fx_promo_active() || ! $product instanceof WC_Product || ! empty( $GLOBALS['fx_promo_bypass'] ) ) {
+	$act  = fx_promo_active();
+	if ( ( ! $act && ! fx_promo_old_on() ) || ! $product instanceof WC_Product || ! empty( $GLOBALS['fx_promo_bypass'] ) ) {
 		return $none;
 	}
 	if ( isset( $GLOBALS['fx_promo_priced'][ spl_object_id( $product ) ] ) ) {
@@ -181,22 +265,44 @@ function fx_promo_rule( $product ) {
 	}
 	$id     = $product->get_id();
 	$parent = $product->is_type( 'variation' ) ? $product->get_parent_id() : $id;
-	if ( fx_promo_excluded( $parent ) ) {
-		return $none;
+	$s      = fx_promo_settings();
+	$camp   = $act && ! fx_promo_excluded( $parent );
+	$old    = fx_promo_old_ok( $parent );
+	$cand   = array();
+	if ( $camp ) {
+		$cand['rest'] = $s['pct_rest'];
+		$pb           = fx_promo_pb_ids();
+		if ( isset( $pb[ $id ] ) || ( $product->is_type( 'variation' ) && isset( $pb[ $parent ] ) ) ) {
+			$cand['pb'] = $s['pct_pb'];
+		}
 	}
-	$s    = fx_promo_settings();
-	$cand = array( 'rest' => $s['pct_rest'] );
-	$pb   = fx_promo_pb_ids();
-	if ( isset( $pb[ $id ] ) || ( $product->is_type( 'variation' ) && isset( $pb[ $parent ] ) ) ) {
-		$cand['pb'] = $s['pct_pb'];
+	if ( $old && 'all' === $s['old_scope'] ) {
+		$cand['old'] = $s['old_pct'];
 	}
-	$alt = max( $cand );
-	if ( fx_promo_shelf_qty( $id ) > 0 ) {
+	$alt = $cand ? max( $cand ) : 0;
+	$on_shelf = ( $camp || ( $old && 'shelf' === $s['old_scope'] ) ) && fx_promo_shelf_qty( $id ) > 0;
+	if ( $camp && $on_shelf ) {
 		$cand['shelf'] = $s['pct_shelf'];
+	}
+	if ( $old && 'shelf' === $s['old_scope'] && $on_shelf ) {
+		$cand['oldshelf'] = $s['old_pct'];
+	}
+	if ( ! $cand ) {
+		return $none;
 	}
 	arsort( $cand );
 	$pct = reset( $cand );
 	return $pct > 0 ? array( (float) $pct, key( $cand ), (float) $alt ) : $none;
+}
+
+/** Źródło rabatu ograniczone do sztuk z półki (w koszyku rabat tylko na tyle sztuk, ile leży w sklepie). */
+function fx_promo_src_shelf( $src ) {
+	return in_array( $src, array( 'shelf', 'oldshelf' ), true );
+}
+
+/** Źródło rabatu = Starsza kolekcja (nie kampania). */
+function fx_promo_src_old( $src ) {
+	return in_array( $src, array( 'old', 'oldshelf' ), true );
 }
 
 /** Cena po rabacie (od ceny regularnej) albo null, gdy obecna jest niższa. */
@@ -243,17 +349,17 @@ foreach ( array( 'woocommerce_product_variation_get_price', 'woocommerce_product
 }
 
 add_filter( 'woocommerce_get_variation_prices_hash', function ( $hash ) {
-	if ( fx_promo_active() ) {
+	if ( fx_promo_any() ) {
 		$s      = fx_promo_settings();
 		$pb     = get_option( FX_PROMO_PB, array() );
-		$hash[] = 'fxpromo|' . md5( wp_json_encode( array( $s['pct_pb'], $s['pct_shelf'], $s['pct_rest'], $s['ex_ids'], $s['ex_cats'], $s['brands'], $s['rounding'] ) ) ) . '|' . (int) ( $pb['at'] ?? 0 ) . '|' . ( function_exists( 'fx_ls_data' ) ? (int) fx_ls_data()['at'] : 0 );
+		$hash[] = 'fxpromo|' . ( fx_promo_active() ? 1 : 0 ) . '|' . md5( wp_json_encode( array( $s['pct_pb'], $s['pct_shelf'], $s['pct_rest'], $s['ex_ids'], $s['ex_cats'], $s['brands'], $s['rounding'], fx_promo_old_on() ? array( $s['old_pct'], $s['old_days'], $s['old_scope'], fx_promo_old_ex_cats(), wp_date( 'Y-m-d' ) ) : 0 ) ) ) . '|' . (int) ( $pb['at'] ?? 0 ) . '|' . ( function_exists( 'fx_ls_data' ) ? (int) fx_ls_data()['at'] : 0 );
 	}
 	return $hash;
 } );
 
-/* „Tylko promocje” w kategoriach – także produkty objęte kampanią. */
+/* „Tylko promocje” w kategoriach i przeliczanie etykiet – także produkty objęte kampanią i Starszą kolekcją. */
 add_filter( 'fx_sale_ids', function ( $ids ) {
-	if ( ! fx_promo_active() ) {
+	if ( ! fx_promo_any() ) {
 		return $ids;
 	}
 	static $extra = null;
@@ -261,38 +367,60 @@ add_filter( 'fx_sale_ids', function ( $ids ) {
 		global $wpdb;
 		$s   = fx_promo_settings();
 		$pb  = get_option( FX_PROMO_PB, array() );
-		$key = 'fx_promo_sale_' . md5( wp_json_encode( array( $s, (int) ( $pb['at'] ?? 0 ), function_exists( 'fx_ls_data' ) ? (int) fx_ls_data()['at'] : 0 ) ) );
+		$act = fx_promo_active();
+		$key = 'fx_promo_sale_' . md5( wp_json_encode( array( $s, $act, fx_promo_old_on() ? wp_date( 'Y-m-d' ) : 0, (int) ( $pb['at'] ?? 0 ), function_exists( 'fx_ls_data' ) ? (int) fx_ls_data()['at'] : 0 ) ) );
 		$extra = get_transient( $key );
 		if ( ! is_array( $extra ) ) {
-			$cand = array(); // id => tytuł (null = pobierz)
-			if ( $s['pct_rest'] > 0 ) {
-				foreach ( (array) $wpdb->get_results( "SELECT ID, post_title FROM {$wpdb->posts} WHERE post_type = 'product' AND post_status = 'publish'" ) as $r ) { // phpcs:ignore
-					$cand[ (int) $r->ID ] = $r->post_title;
+			$extra  = array();
+			$shelfp = array(); // produkty główne z czymś na półce
+			if ( function_exists( 'fx_ls_data' ) ) {
+				$d = fx_ls_data();
+				foreach ( (array) $d['store'] as $id => $q ) {
+					if ( $q > 0 ) {
+						$shelfp[ (int) ( $d['parent'][ $id ] ?? $id ) ] = null;
+					}
 				}
-			} else {
-				if ( $s['pct_shelf'] > 0 && function_exists( 'fx_ls_data' ) ) {
-					$d = fx_ls_data();
-					foreach ( (array) $d['store'] as $id => $q ) {
-						if ( $q > 0 ) {
-							$cand[ (int) ( $d['parent'][ $id ] ?? $id ) ] = null;
+			}
+			if ( $act ) {
+				$cand = array(); // id => tytuł (null = pobierz)
+				if ( $s['pct_rest'] > 0 ) {
+					foreach ( (array) $wpdb->get_results( "SELECT ID, post_title FROM {$wpdb->posts} WHERE post_type = 'product' AND post_status = 'publish'" ) as $r ) { // phpcs:ignore
+						$cand[ (int) $r->ID ] = $r->post_title;
+					}
+				} else {
+					if ( $s['pct_shelf'] > 0 ) {
+						$cand += $shelfp;
+					}
+					if ( $s['pct_pb'] > 0 ) {
+						foreach ( (array) ( $pb['parents'] ?? array() ) as $p ) {
+							$cand[ (int) $p ] = null;
 						}
 					}
 				}
-				if ( $s['pct_pb'] > 0 ) {
-					foreach ( (array) ( $pb['parents'] ?? array() ) as $p ) {
-						$cand[ (int) $p ] = null;
+				foreach ( array_chunk( array_keys( $cand ), 500 ) as $chunk ) {
+					update_object_term_cache( $chunk, 'product' ); // marki i kategorie jednym zapytaniem na partię
+					foreach ( $chunk as $p ) {
+						if ( ! fx_promo_excluded( $p, $cand[ $p ] ) ) {
+							$extra[] = $p;
+						}
 					}
 				}
 			}
-			$extra = array();
-			foreach ( array_chunk( array_keys( $cand ), 500 ) as $chunk ) {
-				update_object_term_cache( $chunk, 'product' ); // marki i kategorie jednym zapytaniem na partię
-				foreach ( $chunk as $p ) {
-					if ( ! fx_promo_excluded( $p, $cand[ $p ] ) ) {
-						$extra[] = $p;
+			if ( fx_promo_old_on() ) {
+				$old = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'product' AND post_status = 'publish' AND post_date_gmt <= %s", gmdate( 'Y-m-d H:i:s', fx_promo_old_cutoff() ) ) ) ); // phpcs:ignore
+				if ( 'shelf' === $s['old_scope'] ) {
+					$old = array_values( array_intersect( $old, array_keys( $shelfp ) ) );
+				}
+				foreach ( array_chunk( $old, 500 ) as $chunk ) {
+					update_object_term_cache( $chunk, 'product' );
+					foreach ( $chunk as $p ) {
+						if ( fx_promo_old_ok( $p ) ) {
+							$extra[] = $p;
+						}
 					}
 				}
 			}
+			$extra = array_values( array_unique( $extra ) );
 			set_transient( $key, $extra, HOUR_IN_SECONDS );
 		}
 	}
@@ -303,9 +431,10 @@ add_filter( 'fx_sale_ids', function ( $ids ) {
 add_action( 'woocommerce_single_product_summary', function () {
 	global $product;
 	$s = fx_promo_settings();
-	if ( ! fx_promo_active() || empty( $s['note'] ) || ! $product instanceof WC_Product ) {
+	if ( ! fx_promo_any() || empty( $s['note'] ) || ! $product instanceof WC_Product ) {
 		return;
 	}
+	$act = fx_promo_active();
 	$best  = 0;
 	$base  = 0;
 	$shelf = array();
@@ -320,7 +449,7 @@ add_action( 'woocommerce_single_product_summary', function () {
 		}
 		$best = max( $best, $r[0] );
 		$base = $base ? min( $base, $r[2] ? $r[2] : $r[0] ) : ( $r[2] ? $r[2] : $r[0] );
-		if ( 'shelf' === $r[1] && $r[0] > $r[2] && $v->is_type( 'variation' ) ) {
+		if ( fx_promo_src_shelf( $r[1] ) && $r[0] > $r[2] && $v->is_type( 'variation' ) ) {
 			$names = array();
 			foreach ( $v->get_variation_attributes() as $tax => $val ) {
 				$tax     = str_replace( 'attribute_', '', $tax );
@@ -336,10 +465,11 @@ add_action( 'woocommerce_single_product_summary', function () {
 	$f    = function ( $x ) {
 		return '−' . wc_format_localized_decimal( $x ) . '%';
 	};
-	$head = trim( $s['label'] ) ? esc_html( $s['label'] ) . ': ' : '';
+	$lab  = $act ? $s['label'] : $s['old_label']; // poza kampanią rabat może dawać tylko Starsza kolekcja
+	$head = trim( $lab ) ? esc_html( $lab ) . ': ' : '';
 	// Bez narracji o półce / rozmiarach od ręki – sam rabat kampanii („do”, gdy rozmiary mają różne).
 	$text = '<strong>' . $head . ( $base && $base < $best ? 'do ' : '' ) . esc_html( $f( $best ) ) . '</strong>';
-	$to = fx_promo_ts( $s['to'] );
+	$to = $act ? fx_promo_ts( $s['to'] ) : 0;
 	if ( $to ) {
 		$text .= ' · do ' . esc_html( wp_date( 'j.m, H:i', $to ) );
 	}
@@ -347,14 +477,14 @@ add_action( 'woocommerce_single_product_summary', function () {
 }, 11 );
 
 add_action( 'wp_head', function () {
-	if ( fx_promo_active() && function_exists( 'is_product' ) && is_product() ) {
+	if ( fx_promo_any() && function_exists( 'is_product' ) && is_product() ) {
 		echo '<style>.fx-promo-note{margin:10px 0 14px;padding:10px 14px;border-radius:10px;background:#0c0a08;color:#fff;font-size:14px;line-height:1.45}</style>';
 	}
 } );
 
 /* ---------- Koszyk ---------- */
 add_action( 'woocommerce_before_calculate_totals', function ( $cart ) {
-	if ( ( is_admin() && ! wp_doing_ajax() ) || ! $cart || ! fx_promo_active() ) {
+	if ( ( is_admin() && ! wp_doing_ajax() ) || ! $cart || ! fx_promo_any() ) {
 		return;
 	}
 	$stack = ! empty( fx_promo_settings()['stack'] );
@@ -377,7 +507,7 @@ add_action( 'woocommerce_before_calculate_totals', function ( $cart ) {
 		// Półka: rabat półki na tyle sztuk, ile leży; reszta – próg bez półki (wyprzedaż / pozostałe).
 		$units = $qty;
 		$rest  = $deal;
-		if ( 'shelf' === $r[1] ) {
+		if ( fx_promo_src_shelf( $r[1] ) ) {
 			$units = min( $qty, fx_promo_shelf_qty( $id ) );
 			$alt   = $r[2] ? fx_promo_price( $line, $r[2], $normal ) : null;
 			$rest  = null === $alt ? $normal : $alt;
@@ -402,13 +532,14 @@ add_action( 'woocommerce_before_calculate_totals', function ( $cart ) {
 }, 40 );
 
 add_filter( 'woocommerce_get_item_data', function ( $data, $item ) {
-	if ( empty( $item['fx_promo'] ) || ! fx_promo_active() ) {
+	if ( empty( $item['fx_promo'] ) || ! fx_promo_any() ) {
 		return $data;
 	}
 	list( $pct, $src, $units, $qty ) = $item['fx_promo'];
 	$s   = fx_promo_settings();
 	$txt = '−' . wc_format_localized_decimal( $pct ) . '%';
-	$data[] = array( 'key' => trim( $s['label'] ) ? $s['label'] : 'Promocja', 'value' => $txt );
+	$lab = fx_promo_src_old( $src ) ? $s['old_label'] : $s['label'];
+	$data[] = array( 'key' => trim( $lab ) ? $lab : 'Promocja', 'value' => $txt );
 	return $data;
 }, 10, 2 );
 
@@ -522,6 +653,12 @@ add_action( 'admin_post_fx_promo', function () {
 				'note'      => empty( $in['note'] ) ? 0 : 1,
 				'brands'    => sanitize_text_field( $in['brands'] ?? '' ),
 				'rounding'  => in_array( $in['rounding'] ?? '', array( '', 'none', 'int', '99' ), true ) ? $in['rounding'] : '',
+				'old_on'      => empty( $in['old_on'] ) ? 0 : 1,
+				'old_pct'     => $num( $in['old_pct'] ?? 0 ),
+				'old_days'    => max( 30, (int) ( $in['old_days'] ?? 365 ) ),
+				'old_scope'   => 'all' === ( $in['old_scope'] ?? '' ) ? 'all' : 'shelf',
+				'old_label'   => sanitize_text_field( $in['old_label'] ?? '' ),
+				'old_ex_cats' => array_values( array_filter( array_map( 'absint', (array) ( $in['old_ex_cats'] ?? array() ) ) ) ),
 			),
 			false
 		);
@@ -630,6 +767,31 @@ function fx_promo_page() {
 						<option value="<?php echo esc_attr( $k ); ?>" <?php selected( (string) $s['rounding'], $k ); ?>><?php echo esc_html( $l ); ?></option>
 					<?php endforeach; ?></select></td></tr>
 				<tr><th>Karta produktu</th><td><label><input type="checkbox" name="note" value="1" <?php checked( $s['note'] ); ?>> pasek z rabatem (np. „Black Week: do −30%”)</label></td></tr>
+			</table>
+
+			<h2 id="fx-old" style="margin-top:28px">Starsza kolekcja – stały rabat</h2>
+			<?php
+			$fx_old_n = 0;
+			if ( fx_promo_old_on() ) {
+				global $wpdb;
+				$fx_old_n = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type = 'product' AND post_status = 'publish' AND post_date_gmt <= %s", gmdate( 'Y-m-d H:i:s', fx_promo_old_cutoff() ) ) ); // phpcs:ignore
+			}
+			?>
+			<p>Działa cały czas, także poza kampanią: produkty <strong>dodane do sklepu dawniej niż podana liczba dni</strong> dostają rabat od ceny regularnej. Z kampanią i innymi promocjami wygrywa większy rabat; po kampanii zostaje ten. Codziennie dochodzą produkty, które przekroczyły wiek.</p>
+			<table class="form-table">
+				<tr><th>Włączona</th><td><label><input type="checkbox" name="old_on" value="1" <?php checked( $s['old_on'] ); ?>> rabat dla starszej kolekcji</label><?php echo fx_promo_old_on() ? '<p class="description">Produktów dodanych przed ' . esc_html( wp_date( 'j.m.Y', fx_promo_old_cutoff() ) ) . ': ' . (int) $fx_old_n . ' (przed wykluczeniami i bez sprawdzania półki).</p>' : ''; ?></td></tr>
+				<tr><th>Rabat</th><td><input type="number" name="old_pct" value="<?php echo esc_attr( $s['old_pct'] ); ?>" min="0" max="90" step="0.5" style="width:80px"> %</td></tr>
+				<tr><th>Wiek produktu</th><td>dodany ponad <input type="number" name="old_days" value="<?php echo esc_attr( $s['old_days'] ); ?>" min="30" step="1" style="width:90px"> dni temu<p class="description">365 = rok. Liczy się data dodania produktu do sklepu (data publikacji).</p></td></tr>
+				<tr><th>Zakres</th><td>
+					<label><input type="radio" name="old_scope" value="shelf" <?php checked( 'shelf', $s['old_scope'] ); ?>> tylko rozmiary leżące na półce (upłynnianie magazynu; w koszyku rabat na tyle sztuk, ile leży w sklepie)</label><br>
+					<label><input type="radio" name="old_scope" value="all" <?php checked( 'all', $s['old_scope'] ); ?>> wszystkie rozmiary, także zamawiane u dostawcy</label></td></tr>
+				<tr><th>Wyklucz kategorie</th><td>
+					<select class="wc-enhanced-select" multiple style="width:100%;max-width:600px" name="old_ex_cats[]" data-placeholder="Wybierz kategorie…">
+						<?php foreach ( get_terms( array( 'taxonomy' => 'product_cat', 'hide_empty' => false ) ) as $t ) : ?>
+							<option value="<?php echo (int) $t->term_id; ?>" <?php selected( in_array( (int) $t->term_id, fx_promo_old_ex_cats(), true ) ); ?>><?php echo esc_html( $t->name . ( $t->parent && get_term( $t->parent ) ? ' (' . get_term( $t->parent )->name . ')' : '' ) ); ?></option>
+						<?php endforeach; ?>
+					</select><p class="description">Z podkategoriami. Domyślnie ochraniacze (moto i rower). Bony podarunkowe – zawsze bez rabatu.</p></td></tr>
+				<tr><th>Nazwa</th><td><input type="text" name="old_label" value="<?php echo esc_attr( $s['old_label'] ); ?>" class="regular-text"><p class="description">Poza kampanią: pasek na karcie produktu i opis pozycji w koszyku.</p></td></tr>
 			</table>
 			<p><?php submit_button( 'Zapisz', 'primary', 'submit', false ); ?> <button class="button" name="do" value="pb">Odśwież listę wyprzedaży Powerbike</button></p>
 		</form>

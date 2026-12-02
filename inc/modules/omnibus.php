@@ -99,12 +99,14 @@ add_action( 'shutdown', function () {
 
 /** Podpis kampanii z Przecen – gdy się zmieni, ceny w sklepie się zmieniły. */
 function fx_omni_promo_sig() {
-	if ( ! function_exists( 'fx_promo_active' ) || ! fx_promo_active() ) {
+	if ( ! function_exists( 'fx_promo_any' ) || ! fx_promo_any() ) {
 		return 'off';
 	}
-	$s  = fx_promo_settings();
-	$pb = defined( 'FX_PROMO_PB' ) ? get_option( FX_PROMO_PB, array() ) : array();
-	return md5( wp_json_encode( array( $s['pct_pb'], $s['pct_shelf'], $s['pct_rest'], $s['ex_ids'], $s['ex_cats'], $s['brands'], $s['rounding'], $s['stack'], (int) ( $pb['at'] ?? 0 ) ) ) );
+	$s   = fx_promo_settings();
+	$pb  = defined( 'FX_PROMO_PB' ) ? get_option( FX_PROMO_PB, array() ) : array();
+	$old = fx_promo_old_on() ? array( $s['old_pct'], $s['old_days'], $s['old_scope'], fx_promo_old_ex_cats() ) : 0;
+	$cmp = fx_promo_active() ? array( $s['pct_pb'], $s['pct_shelf'], $s['pct_rest'], $s['ex_ids'], $s['ex_cats'], $s['brands'], $s['stack'], (int) ( $pb['at'] ?? 0 ) ) : 0;
+	return md5( wp_json_encode( array( $cmp, $old, $s['rounding'] ) ) );
 }
 
 function fx_omni_scan_start( $why ) {

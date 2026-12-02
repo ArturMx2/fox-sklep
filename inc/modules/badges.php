@@ -98,7 +98,7 @@ function fx_sale_item( WC_Product $p ) {
 	$seg = '';
 	if ( function_exists( 'fx_promo_rule' ) && fx_promo_active() ) {
 		$r = fx_promo_rule( $p );
-		if ( $r[0] > 0 ) { // produkt objęty kampanią (także gdy ma własną, równą albo głębszą promocję)
+		if ( $r[0] > 0 && ! fx_promo_src_old( $r[1] ) ) { // produkt objęty kampanią (także gdy ma własną, równą albo głębszą promocję)
 			$seg = (string) $r[1];
 		} elseif ( fx_tool( 'badge_bw_all' ) ) {
 			$seg = 'all'; // każdy przeceniony produkt w trakcie kampanii – etykieta i filtr kampanii

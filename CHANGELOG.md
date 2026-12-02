@@ -1,5 +1,13 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.52.0 – 2026-12-02
+
+- Przeceny → „Starsza kolekcja – stały rabat”: rabat X% dla produktów dodanych do sklepu ponad N dni temu (domyślnie 365), bez wykluczonych kategorii (domyślnie ochraniacze moto i rower, z podkategoriami) i bonów.
+  - Działa cały czas, także poza kampanią; w kampanii i przy innych promocjach wygrywa większy rabat.
+  - Zakres: tylko rozmiary na półce (domyślnie; w koszyku rabat na tyle sztuk, ile leży w sklepie) albo wszystkie.
+  - Ceny w sklepie, koszyku i feedach, etykiety rabatu, filtr „Tylko promocje”, Omnibus (historia cen), pasek na karcie produktu z nazwą „Starsza kolekcja” poza kampanią. Codziennie dochodzą produkty, które przekroczyły wiek.
+  - Domyślnie wyłączone.
+
 ## 3.51.0 – 2026-12-02
 
 - SEO strony głównej – jedno źródło: tytuł i opis tylko w Yoast. Motyw przestał nadpisywać tytuł, og:title, twitter:title, opis i opis w schema (filtry wpseo_* w inc/home-seo.php usunięte; pola w Dostosuj działają tylko bez wtyczki SEO).
