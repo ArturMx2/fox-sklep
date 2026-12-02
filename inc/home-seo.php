@@ -32,8 +32,8 @@ function fx_home_seo_defaults( $home ) {
 		 * tytuł „Sklep FOX Racing – motocross, enduro i MTB | FOX.SKLEP.PL”,
 		 * H1 „Sklep FOX Racing – sprzęt na crossa, enduro i MTB”.
 		 */
-		'seo_title'        => 'Oficjalny sklep FOX Racing – sklep crossowy, enduro i MTB',
-		'seo_desc'         => 'Oficjalny sklep FOX Racing: kaski, odzież i ochraniacze na motocross, enduro i MTB. Wysyłka tego samego dnia, 14 dni na zwrot, sklep pod Wrocławiem.',
+		'seo_title'        => '', // tytuł i opis strony głównej ustawiamy w Yoast (strona główna → Yoast SEO)
+		'seo_desc'         => '',
 		'seo_h1'           => 'Sklep FOX Racing – sprzęt na crossa, enduro i MTB',
 		'seo_lead'         => 'Oficjalny sklep FOX Racing w Polsce: kaski, odzież i ochraniacze na motocross, enduro i rower. Produkty z etykietą „Wysyłka dziś” wysyłamy tego samego dnia przy zamówieniu do 15:00, a sklep stacjonarny czeka pod Wrocławiem.',
 		'seo_points'       => "Wysyłka dziś – zamów do 15:00\nDarmowa dostawa od 300 zł\n14 dni na zwrot lub wymianę rozmiaru\nSklep stacjonarny pod Wrocławiem",
@@ -88,8 +88,8 @@ add_action( 'customize_register', function ( $wp ) {
 		$wp->add_setting( 'fx_' . $key, array( 'default' => isset( $d[ $key ] ) ? $d[ $key ] : '', 'sanitize_callback' => $san[ $type ] ) );
 		$wp->add_control( 'fx_' . $key, array( 'section' => $section, 'label' => $label, 'type' => 'checkbox' === $type ? 'checkbox' : ( 'text' === $type ? 'text' : 'textarea' ) ) );
 	};
-	$add( 'seo_title', 'fx_home_seo', 'Tytuł strony głównej w Google (puste = z Yoast)' );
-	$add( 'seo_desc', 'fx_home_seo', 'Opis strony głównej w Google (puste = z Yoast)', 'textarea' );
+	$add( 'seo_title', 'fx_home_seo', 'Tytuł strony głównej w Google – tylko bez wtyczki SEO (z Yoast: ustaw w Yoast przy stronie głównej)' );
+	$add( 'seo_desc', 'fx_home_seo', 'Opis strony głównej w Google – tylko bez wtyczki SEO (z Yoast: ustaw w Yoast przy stronie głównej)', 'textarea' );
 	$add( 'intro_on', 'fx_home_seo', 'Pokaż H1 i wstęp na górze strony', 'checkbox' );
 	$add( 'seo_lead', 'fx_home_seo', 'Wstęp pod H1 (na górze strony)', 'textarea' );
 	$add( 'about_on', 'fx_home_seo', 'Pokaż tekst „O sklepie” na dole strony', 'checkbox' );
@@ -124,16 +124,10 @@ add_action( 'customize_register', function ( $wp ) {
 function fx_home_seo_on() {
 	return is_front_page() && fx_mod( 'home_enabled' );
 }
-foreach ( array( 'wpseo_title', 'wpseo_opengraph_title', 'wpseo_twitter_title', 'rank_math/frontend/title' ) as $fx_f ) {
-	add_filter( $fx_f, function ( $t ) {
-		return ( fx_home_seo_on() && fx_mod( 'seo_title' ) ) ? fx_mod( 'seo_title' ) : $t;
-	}, 99 );
-}
-foreach ( array( 'wpseo_metadesc', 'wpseo_opengraph_desc', 'wpseo_twitter_description', 'rank_math/frontend/description' ) as $fx_f ) {
-	add_filter( $fx_f, function ( $t ) {
-		return ( fx_home_seo_on() && fx_mod( 'seo_desc' ) ) ? fx_mod( 'seo_desc' ) : $t;
-	}, 99 );
-}
+/*
+ * Z Yoast / Rank Math tytuł i opis strony głównej pochodzą tylko z wtyczki SEO (jedno źródło prawdy) –
+ * motyw ich nie nadpisuje. Pola w Dostosuj działają wyłącznie bez wtyczki SEO.
+ */
 /* Bez wtyczki SEO: tytuł i opis z motywu. */
 add_filter( 'pre_get_document_title', function ( $t ) {
 	if ( fx_home_seo_on() && fx_mod( 'seo_title' ) && ! defined( 'WPSEO_VERSION' ) && ! class_exists( 'RankMath' ) ) {
@@ -370,13 +364,7 @@ add_action( 'admin_init', function () {
 	do_action( 'litespeed_purge_all' );
 } );
 
-/* Dane strukturalne Yoast (WebPage) na głównej: opis z motywu zamiast starego z Yoast. */
-add_filter( 'wpseo_schema_webpage', function ( $data ) {
-	if ( fx_home_seo_on() && fx_mod( 'seo_desc' ) ) {
-		$data['description'] = fx_mod( 'seo_desc' );
-	}
-	return $data;
-} );
+
 
 /* Jednorazowo (25.11.2026): atut „Wysyłka w 48 h” → „Wysyłka dziś – zamów do 15:00”. */
 add_action( 'admin_init', function () {
@@ -389,4 +377,32 @@ add_action( 'admin_init', function () {
 		set_theme_mod( 'fx_seo_points', preg_replace( '/^Wysyłka w 48\s*h$/mu', 'Wysyłka dziś – zamów do 15:00', $pts ) );
 	}
 	do_action( 'litespeed_purge_all' );
+} );
+
+/*
+ * Jednorazowo (2.12.2026): tytuł i opis strony głównej → Yoast (strona ustawiona jako główna), motyw przestaje nadpisywać.
+ * Tytuł z nazwą domeny na początku (fraza „fox sklep”), opis bez zmian.
+ */
+add_action( 'admin_init', function () {
+	if ( get_option( 'fx_home_mig_0212' ) ) {
+		return;
+	}
+	update_option( 'fx_home_mig_0212', 1, false );
+	set_theme_mod( 'fx_seo_title', '' );
+	set_theme_mod( 'fx_seo_desc', '' );
+	$fid = (int) get_option( 'page_on_front' );
+	if ( $fid && 'page' === get_option( 'show_on_front' ) ) {
+		update_post_meta( $fid, '_yoast_wpseo_title', 'FOX.SKLEP.PL – oficjalny sklep FOX Racing: cross i MTB' );
+		update_post_meta( $fid, '_yoast_wpseo_metadesc', 'Oficjalny sklep FOX Racing: kaski, odzież i ochraniacze na motocross, enduro i MTB. Wysyłka tego samego dnia, 14 dni na zwrot, sklep pod Wrocławiem.' );
+		// og: i twitter: bez własnych wartości – Yoast bierze wtedy tytuł i opis SEO.
+		foreach ( array( '_yoast_wpseo_opengraph-title', '_yoast_wpseo_opengraph-description', '_yoast_wpseo_twitter-title', '_yoast_wpseo_twitter-description' ) as $mk ) {
+			delete_post_meta( $fid, $mk );
+		}
+		wp_update_post( array( 'ID' => $fid ) ); // Yoast odświeża swój indeks (indexable) strony
+		update_option( 'fx_home_mig_0212_page', $fid, false );
+	}
+	do_action( 'litespeed_purge_all' );
+	if ( function_exists( 'fx_flush_caches' ) ) {
+		fx_flush_caches();
+	}
 } );

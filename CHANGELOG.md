@@ -1,5 +1,10 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.51.0 – 2026-12-02
+
+- SEO strony głównej – jedno źródło: tytuł i opis tylko w Yoast. Motyw przestał nadpisywać tytuł, og:title, twitter:title, opis i opis w schema (filtry wpseo_* w inc/home-seo.php usunięte; pola w Dostosuj działają tylko bez wtyczki SEO).
+- Jednorazowo przy wejściu do panelu: w Yoast strony głównej (ID z „Strona główna wyświetla” – 269766) tytuł „FOX.SKLEP.PL – oficjalny sklep FOX Racing: cross i MTB”, opis „Oficjalny sklep FOX Racing: kaski, odzież i ochraniacze… 14 dni na zwrot, sklep pod Wrocławiem.”; własne og:/twitter: usunięte (dziedziczą z SEO); pola motywu wyczyszczone; odświeżenie indeksu Yoast i cache.
+
 ## 3.50.3 – 2026-12-01
 
 - Zestawy (strony kompletów, np. „FOX Titan Sport Junior zestaw ochraniaczy”) w kategoriach i na karcie znów pokazują cenę „Komplet od …” zamiast „Cena na zapytanie”; na karcie zestawu nie ma już przycisku „Zapytaj o cenę”. Moduł cen na zapytanie pomija strony kompletów (mają cenę 0 z założenia).
