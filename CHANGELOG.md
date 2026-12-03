@@ -1,5 +1,9 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.53.1 – 2026-12-03
+
+- Karta produktu: po godzinie granicznej obok „Wyślemy jutro (…)” nie zostaje pusta plakietka (ukryta plakietka „zamów do” i licznik nie zajmują miejsca).
+
 ## 3.53.0 – 2026-12-03
 
 - Termin dostawy: sobota w Paczkomacie. Paczka wysłana w piątek (sklep stacjonarny – zamówienie w piątek do 15:00; dostawca – zamówienie w czwartek do 15:00) trafia do Paczkomatu w sobotę; kurier bez sobót (poniedziałek). Niedziele i święta pomijane.
