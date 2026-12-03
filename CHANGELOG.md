@@ -1,5 +1,11 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.55.0 – 2026-12-03
+
+- Magazyn z długim terminem: rozmiar dostępny TYLKO w magazynie bl_47903 → wysyłka po 10 dniach roboczych (karta produktu, koszyk, zamówienie). Gdy rozmiar jest też na półce albo u Powerbike – termin standardowy.
+  - Synchronizacja stanów z Base (Wysyłka dziś / sklep) zapisuje listę „tylko w bl_47903”; ustawienia: magazyn i liczba dni (WooCommerce → Wysyłka dziś / sklep), licznik rozmiarów w panelu.
+  - Produkt wariantowy, którego wszystkie dostępne rozmiary są tylko w tym magazynie – dłuższy termin od razu, przed wyborem rozmiaru.
+
 ## 3.54.0 – 2026-12-03
 
 - Dwie godziny graniczne wysyłki (ustawienia terminu wysyłki):

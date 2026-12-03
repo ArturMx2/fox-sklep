@@ -102,13 +102,30 @@ add_action( 'woocommerce_before_add_to_cart_button', function () {
 		}
 	}
 	$state = $product->is_type( 'variable' ) ? ( $local ? 'some' : 'none' ) : ( $local ? 'all' : 'none' );
+	// Produkt prosty tylko w magazynie z długim terminem (np. bl_47903).
+	if ( 'none' === $state && function_exists( 'fx_ls_data' ) ) {
+		$slow_ids = (array) ( fx_ls_data()['slow'] ?? array() );
+		if ( ! $product->is_type( 'variable' ) ) {
+			$state = ! empty( $slow_ids[ $product->get_id() ] ) ? 'slow' : $state;
+		} else {
+			// Wszystkie dostępne rozmiary tylko w magazynie z długim terminem – dłuższy termin od razu.
+			$avail = array_filter( $product->get_children(), function ( $vid ) {
+				$v = wc_get_product( $vid );
+				return $v && $v->is_in_stock() && $v->is_purchasable();
+			} );
+			if ( $avail && ! array_diff( $avail, array_keys( array_filter( $slow_ids ) ) ) ) {
+				$state = 'slow';
+			}
+		}
+	}
+	$slow_days = function_exists( 'fx_ls_settings' ) ? (int) fx_ls_settings()['slow_days'] : 10;
 	/**
 	 * Własny komunikat zamiast terminu (np. przedsprzedaż): [ 'title' => …, 'desc' => … ] albo null.
 	 * Dla wariantów – pole „fx_ship_override” w danych wariantu (ten sam format).
 	 */
 	$override = $product->is_type( 'variable' ) ? null : apply_filters( 'fx_ship_cta_override', null, $product );
 	?>
-	<div class="fx-ship" id="fx-ship" data-cutoff="<?php echo esc_attr( $conf['cutoff'] ); ?>" data-cutoff-local="<?php echo esc_attr( $conf['cutoff_local'] ); ?>" data-holidays="<?php echo esc_attr( implode( ',', $conf['blocked'] ) ); ?>" data-available="<?php echo $ok ? '1' : '0'; ?>" data-local="<?php echo esc_attr( $state ); ?>" data-days-local="<?php echo (int) $conf['days_local']; ?>" data-days-other="<?php echo (int) $conf['days_other']; ?>" data-sat="<?php echo $conf['sat'] ? '1' : '0'; ?>"<?php echo $override ? ' data-override="' . esc_attr( wp_json_encode( $override ) ) . '"' : ''; ?> aria-live="polite"<?php echo $ok ? '' : ' hidden'; ?>>
+	<div class="fx-ship" id="fx-ship" data-cutoff="<?php echo esc_attr( $conf['cutoff'] ); ?>" data-cutoff-local="<?php echo esc_attr( $conf['cutoff_local'] ); ?>" data-holidays="<?php echo esc_attr( implode( ',', $conf['blocked'] ) ); ?>" data-available="<?php echo $ok ? '1' : '0'; ?>" data-local="<?php echo esc_attr( $state ); ?>" data-days-local="<?php echo (int) $conf['days_local']; ?>" data-days-other="<?php echo (int) $conf['days_other']; ?>" data-days-slow="<?php echo (int) $slow_days; ?>" data-sat="<?php echo $conf['sat'] ? '1' : '0'; ?>"<?php echo $override ? ' data-override="' . esc_attr( wp_json_encode( $override ) ) . '"' : ''; ?> aria-live="polite"<?php echo $ok ? '' : ' hidden'; ?>>
 		<span class="fx-ship__icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h10v9h-10zM13.5 9h3.4l3.1 3.2v3.3h-6.5z"/><circle cx="7" cy="17.3" r="1.7"/><circle cx="17" cy="17.3" r="1.7"/></svg></span>
 		<div class="fx-ship__body">
 			<div class="fx-ship__top"><p class="fx-ship__title" data-fx-ship-title>Wysyłka w 1–2 dni robocze</p><span class="fx-ship__badge" data-fx-ship-badge hidden></span></div>
@@ -130,7 +147,7 @@ add_action( 'wp_footer', function () {
 		if (!box) { return; }
 		var t = box.querySelector('[data-fx-ship-title]'), d = box.querySelector('[data-fx-ship-desc]'), c = box.querySelector('[data-fx-ship-count]'), bdg = box.querySelector('[data-fx-ship-badge]');
 		var cpO = (box.dataset.cutoff || '15:00').split(':'), cpL = (box.dataset.cutoffLocal || box.dataset.cutoff || '15:00').split(':'), ch, cm, hol = (box.dataset.holidays || '').split(','), parentOk = box.dataset.available === '1';
-		var sat = box.dataset.sat === '1', dl = parseInt(box.dataset.daysLocal || '0', 10), dOther = parseInt(box.dataset.daysOther || '1', 10), state = box.dataset.local || 'none', cur = state;
+		var dSlow = parseInt(box.dataset.daysSlow || '10', 10), sat = box.dataset.sat === '1', dl = parseInt(box.dataset.daysLocal || '0', 10), dOther = parseInt(box.dataset.daysOther || '1', 10), state = box.dataset.local || 'none', cur = state;
 		var ovr = null; try { ovr = box.dataset.override ? JSON.parse(box.dataset.override) : null; } catch (e) {} var ovr0 = ovr;
 		var DN = ['niedziela','poniedziałek','wtorek','środa','czwartek','piątek','sobota'], DW = ['w niedzielę','w poniedziałek','we wtorek','w środę','w czwartek','w piątek','w sobotę'];
 		function two(v) { return (v < 10 ? '0' : '') + v; }
@@ -166,10 +183,10 @@ add_action( 'wp_footer', function () {
 				return;
 			}
 			box.classList.remove('is-pre');
-			var cp = cur === 'none' ? cpO : cpL; ch = parseInt(cp[0] || '15', 10); cm = parseInt(cp[1] || '0', 10); // sklep stacjonarny – późniejsza godzina graniczna
+			var cp = (cur === 'none' || cur === 'slow') ? cpO : cpL; ch = parseInt(cp[0] || '15', 10); cm = parseInt(cp[1] || '0', 10); // sklep stacjonarny – późniejsza godzina graniczna
 			var x = now(), today = D(x.date), cut = ch * 3600 + cm * 60, before = work(today) && x.s < cut;
 			var base = before ? today : nextBiz(today);
-			var days = cur === 'none' ? dOther : dl;
+			var days = cur === 'slow' ? Math.max(dOther, dSlow) : (cur === 'none' ? dOther : dl);
 			var ship = addBiz(base, days), dlv = addBiz(ship, 1), lk = sat ? lockerDay(ship) : dlv, shipToday = S(ship) === x.date;
 			box.classList.toggle('is-today', shipToday);
 			if (cur === 'some') {
@@ -194,7 +211,7 @@ add_action( 'wp_footer', function () {
 		function hide() { box.hidden = true; }
 		if (window.jQuery) {
 			var $f = jQuery('form.variations_form');
-			$f.on('found_variation', function (e, v) { cur = v && v.fx_store ? 'all' : 'none'; ovr = v && v.fx_ship_override ? v.fx_ship_override : null; (v && v.is_in_stock && v.is_purchasable) ? show() : hide(); });
+			$f.on('found_variation', function (e, v) { cur = v && v.fx_store ? 'all' : (v && v.fx_slow ? 'slow' : 'none'); ovr = v && v.fx_ship_override ? v.fx_ship_override : null; (v && v.is_in_stock && v.is_purchasable) ? show() : hide(); });
 			$f.on('reset_data hide_variation', function () { cur = state; ovr = ovr0; parentOk ? show() : hide(); });
 		}
 		parentOk ? show() : hide();

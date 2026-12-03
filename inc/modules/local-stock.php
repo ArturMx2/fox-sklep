@@ -76,6 +76,8 @@ function fx_ls_settings() {
 		'ship_label'  => 'Wysyłka dziś',
 		'store_label' => 'Dostępny w sklepie stacjonarnym',
 		'badge'       => 1,
+		'slow_wh'     => 'bl_47903', // magazyny z długim terminem (towar sprowadzany)
+		'slow_days'   => 10,         // dni robocze do wysyłki, gdy rozmiar jest TYLKO w tych magazynach
 	);
 	$s = get_option( FX_LS_OPT, array() );
 	return array_merge( $d, is_array( $s ) ? $s : array() );
@@ -113,12 +115,13 @@ function fx_ls_data() {
 	if ( null === $d ) {
 		$d = get_option( FX_LS_DATA, array() );
 		$d = is_array( $d ) ? $d : array();
-		$d += array( 'at' => 0, 'ship' => array(), 'store' => array() );
+		$d += array( 'at' => 0, 'ship' => array(), 'store' => array(), 'slow' => array() );
 		// Bezpiecznik: lista starsza niż 36 h (synchronizacja nie działa) – nie obiecujemy „wyślemy dziś”.
 		$d['stale'] = $d['at'] && $d['at'] < time() - 36 * HOUR_IN_SECONDS;
 		if ( $d['stale'] && ( ! is_admin() || wp_doing_ajax() ) ) {
 			$d['ship']  = array();
 			$d['store'] = array();
+			$d['slow']  = array();
 		}
 	}
 	return $d;
@@ -263,6 +266,7 @@ add_filter( 'woocommerce_available_variation', function ( $data, $parent, $varia
 	$id               = $variation->get_id();
 	$data['fx_ship']  = (int) ( $d['ship'][ $id ] ?? 0 ) > 0;
 	$data['fx_store'] = (int) ( $d['store'][ $id ] ?? 0 ) > 0;
+	$data['fx_slow']  = ! $data['fx_store'] && ! empty( $d['slow'][ $id ] ); // tylko w magazynie z długim terminem
 	return $data;
 }, 10, 3 );
 
@@ -489,6 +493,7 @@ function fx_ls_sync_step_run( $st, $seconds, $who ) {
 	}
 	$ship_keys  = fx_ls_ship_keys();
 	$store_keys = fx_ls_keys( fx_ls_settings()['store_wh'] );
+	$slow_keys  = fx_ls_keys( fx_ls_settings()['slow_wh'] );
 	$t0         = microtime( true );
 	$skumap     = get_option( FX_LS_SKUMAP, array() );
 	$skumap     = is_array( $skumap ) ? $skumap : array();
@@ -503,6 +508,25 @@ function fx_ls_sync_step_run( $st, $seconds, $who ) {
 			}
 		}
 		return $n;
+	};
+	// Rozmiar TYLKO w magazynach z długim terminem (np. bl_47903): coś tam leży, a w żadnym innym magazynie nic.
+	$slow_only = function ( $stock ) use ( $slow_keys ) {
+		if ( ! $slow_keys ) {
+			return 0;
+		}
+		$slow = 0;
+		$rest = 0;
+		foreach ( (array) $stock as $wk => $q ) {
+			if ( (float) $q <= 0 ) {
+				continue;
+			}
+			if ( in_array( sanitize_key( (string) $wk ), $slow_keys, true ) ) {
+				$slow++;
+			} else {
+				$rest++;
+			}
+		}
+		return $slow && ! $rest ? 1 : 0;
 	};
 
 	while ( microtime( true ) - $t0 < $seconds ) {
@@ -548,8 +572,9 @@ function fx_ls_sync_step_run( $st, $seconds, $who ) {
 						$vs   = isset( $vs['stock'] ) && is_array( $vs['stock'] ) ? $vs['stock'] : $vs;
 						$a    = $sum( $vs, $ship_keys );
 						$b    = $sum( $vs, $store_keys );
-						if ( $a || $b ) {
-							$st['raw'][ (int) $vid ] = array( $a, $b, $pid );
+						$c    = $slow_only( $vs );
+						if ( $a || $b || $c ) {
+							$st['raw'][ (int) $vid ] = array( $a, $b, $pid, $c );
 							if ( ! isset( $skumap[ (int) $vid ] ) ) {
 								$st['need'][ $pid ] = true;
 							}
@@ -558,8 +583,9 @@ function fx_ls_sync_step_run( $st, $seconds, $who ) {
 				} else {
 					$a = $sum( $p['stock'] ?? array(), $ship_keys );
 					$b = $sum( $p['stock'] ?? array(), $store_keys );
-					if ( $a || $b ) {
-						$st['raw'][ $pid ] = array( $a, $b, 0 );
+					$c = $slow_only( $p['stock'] ?? array() );
+					if ( $a || $b || $c ) {
+						$st['raw'][ $pid ] = array( $a, $b, 0, $c );
 						if ( ! isset( $skumap[ $pid ] ) ) {
 							$st['need'][ $pid ] = true;
 						}
@@ -664,7 +690,7 @@ function fx_ls_finish( &$st, $skumap ) {
 			$by_ean[ $r->ean ] = array( (int) $r->ID, (int) $r->post_parent );
 		}
 	}
-	$out     = array( 'at' => time(), 'ship' => array(), 'store' => array(), 'parent' => array(), 'stats' => array() );
+	$out     = array( 'at' => time(), 'ship' => array(), 'store' => array(), 'slow' => array(), 'parent' => array(), 'stats' => array() );
 	$matched = 0;
 	$miss    = array();
 	foreach ( $st['raw'] as $blid => $row ) {
@@ -684,6 +710,9 @@ function fx_ls_finish( &$st, $skumap ) {
 		if ( $row[1] ) {
 			$out['store'][ $id ] = ( $out['store'][ $id ] ?? 0 ) + $row[1];
 		}
+		if ( ! empty( $row[3] ) ) {
+			$out['slow'][ $id ] = 1;
+		}
 		if ( $parent ) {
 			$out['parent'][ $id ] = $parent;
 		}
@@ -693,6 +722,7 @@ function fx_ls_finish( &$st, $skumap ) {
 		'matched'    => $matched,
 		'ship'       => count( $out['ship'] ),
 		'store'      => count( $out['store'] ),
+		'slow'       => count( $out['slow'] ),
 		'missing'    => $miss,
 		'seconds'    => time() - (int) $st['started'],
 		'error'      => $st['error'],
@@ -700,7 +730,7 @@ function fx_ls_finish( &$st, $skumap ) {
 	// Strony produktów w pamięci podręcznej (LiteSpeed): odśwież tylko te, u których coś się zmieniło.
 	$old     = (array) get_option( FX_LS_DATA, array() );
 	$changed = array();
-	foreach ( array( 'ship', 'store' ) as $kind ) {
+	foreach ( array( 'ship', 'store', 'slow' ) as $kind ) {
 		$a = (array) ( $old[ $kind ] ?? array() );
 		$b = $out[ $kind ];
 		foreach ( array_keys( array_diff_key( $a, $b ) + array_diff_key( $b, $a ) ) as $id ) {
@@ -786,6 +816,8 @@ add_action( 'admin_post_fx_ls_save', function () {
 			'times'       => sanitize_text_field( $in['times'] ?? '' ),
 			'ship_label'  => sanitize_text_field( $in['ship_label'] ?? '' ),
 			'store_label' => sanitize_text_field( $in['store_label'] ?? '' ),
+			'slow_wh'     => implode( ', ', fx_ls_keys( $in['slow_wh'] ?? '' ) ),
+			'slow_days'   => max( 0, min( 60, (int) ( $in['slow_days'] ?? 10 ) ) ),
 		),
 		false
 	);
@@ -833,6 +865,7 @@ function fx_ls_admin_page() {
 			<tr><th>Pozycje z Base na tych magazynach</th><td><?php echo (int) ( $stats['base_items'] ?? 0 ); ?> (powiązane ze sklepem: <?php echo (int) ( $stats['matched'] ?? 0 ); ?>)</td></tr>
 			<tr><th><?php echo esc_html( $s['ship_label'] ); ?></th><td><?php echo (int) ( $stats['ship'] ?? 0 ); ?> produktów / rozmiarów</td></tr>
 			<tr><th><?php echo esc_html( $s['store_label'] ); ?></th><td><?php echo (int) ( $stats['store'] ?? 0 ); ?> produktów / rozmiarów</td></tr>
+			<tr><th>Tylko w magazynie z długim terminem (<?php echo esc_html( $s['slow_wh'] ); ?>)</th><td><?php echo (int) ( $stats['slow'] ?? 0 ); ?> rozmiarów – wysyłka po <?php echo (int) $s['slow_days']; ?> dniach roboczych</td></tr>
 			<tr><th>Czas</th><td><?php echo (int) ( $stats['seconds'] ?? 0 ); ?> s</td></tr>
 			<?php $err = ! empty( $st['error'] ) ? $st['error'] : ( $stats['error'] ?? '' ); ?>
 			<?php if ( $err ) : ?>
@@ -873,6 +906,7 @@ function fx_ls_admin_page() {
 			<h2>Ustawienia</h2>
 			<table class="form-table" role="presentation">
 				<tr><th>Włączone</th><td><label><input type="checkbox" name="on" value="1" <?php checked( $s['on'] ); ?>> Filtry, etykiety i synchronizacja</label></td></tr>
+				<tr><th><label for="fx_ls_slow">Magazyn z długim terminem</label></th><td><input id="fx_ls_slow" class="regular-text code" name="slow_wh" value="<?php echo esc_attr( $s['slow_wh'] ); ?>"> · wysyłka po <input type="number" name="slow_days" value="<?php echo (int) $s['slow_days']; ?>" min="0" max="60" style="width:70px"> dniach roboczych<p class="description">Rozmiar dostępny <strong>tylko</strong> w tym magazynie (np. <code>bl_47903</code>) – na karcie produktu i w koszyku dłuższy termin. Gdy jest też na półce albo u Powerbike – termin standardowy. Zmiana działa po najbliższej synchronizacji.</p></td></tr>
 				<tr><th><label for="fx_ls_store">Magazyn sklepu stacjonarnego</label></th><td><input id="fx_ls_store" class="regular-text code" name="store_wh" value="<?php echo esc_attr( $s['store_wh'] ); ?>"><p class="description">Klucz magazynu z Base, np. <code>bl_33043</code> (kilka – po przecinku).</p></td></tr>
 				<tr><th><label for="fx_ls_ship">Magazyny „<?php echo esc_html( $s['ship_label'] ); ?>”</label></th><td><input id="fx_ls_ship" class="regular-text code" name="ship_wh" value="<?php echo esc_attr( $s['ship_wh'] ); ?>" placeholder="<?php echo esc_attr( implode( ', ', fx_ls_ship_keys() ) ); ?>"><p class="description">Puste = ten sam magazyn co sklep stacjonarny. Dopisz inne tylko, jeśli towar z nich naprawdę wysyłacie w 24h (teraz: <code><?php echo esc_html( implode( ', ', fx_ls_ship_keys() ) ); ?></code>).</p></td></tr>
 				<tr><th><label for="fx_ls_times">Godziny synchronizacji</label></th><td><input id="fx_ls_times" class="regular-text" name="times" value="<?php echo esc_attr( $s['times'] ); ?>"><p class="description">Czas polski, po przecinku. Sprzedane sztuki znikają z listy od razu po zamówieniu.</p></td></tr>

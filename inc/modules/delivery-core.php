@@ -489,7 +489,7 @@ function fox_bl_delivery_get_cart_estimate() {
     $cart_hash = method_exists(WC()->cart, 'get_cart_hash') ? WC()->cart->get_cart_hash() : md5(wp_json_encode(WC()->cart->get_cart()));
     $settings_hash = md5(wp_json_encode($settings));
     $kind = fox_bl_delivery_chosen_kind();
-    $cache_key = $cart_hash . '|' . $settings_hash . '|' . $kind;
+    $cache_key = $cart_hash . '|' . $settings_hash . '|' . $kind . '|' . (function_exists('fx_ls_data') ? (int) fx_ls_data()['at'] : 0);
 
     if (isset($request_cache[$cache_key])) {
         return $request_cache[$cache_key];
@@ -500,6 +500,8 @@ function fox_bl_delivery_get_cart_estimate() {
     // Bez zapytań do BaseLinkera: towar w sklepie stacjonarnym (lista z synchronizacji) = days_local,
     // reszta = days_other. Ilość ma znaczenie: 3 szt. w koszyku, 1 w sklepie → termin „pozostałe”.
     $local = function_exists('fx_ls_data') ? (array) (fx_ls_data()['store'] ?? []) : [];
+    $slow = function_exists('fx_ls_data') ? (array) (fx_ls_data()['slow'] ?? []) : [];
+    $slow_days = function_exists('fx_ls_settings') ? (int) fx_ls_settings()['slow_days'] : 10;
     $have_sync = function_exists('fx_ls_data') && !empty(fx_ls_data()['at']);
     $worst_days = 0;
     $used_fallback = !$have_sync || !empty(fx_ls_data()['stale']);
@@ -540,6 +542,10 @@ function fox_bl_delivery_get_cart_estimate() {
         $in_store = (int) ($local[(int) ($line['id'] ?? 0)] ?? 0);
         $is_local = $in_store >= (int) $line['quantity'];
         $item_days = $is_local ? (int) $settings['days_local'] : (int) $settings['days_other'];
+        // Rozmiar tylko w magazynie z długim terminem (np. bl_47903) – dłuższa wysyłka (np. 10 dni roboczych).
+        if (!$is_local && $in_store === 0 && !empty($slow[(int) ($line['id'] ?? 0)])) {
+            $item_days = max($item_days, $slow_days);
+        }
         $worst_days = max($worst_days, $item_days);
         $cut = $is_local ? $cut_local : $cut_other;
         $before = $work_today && $now < $cut;
