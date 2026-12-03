@@ -15,7 +15,7 @@
  *  - „Dostępny w sklepie stacjonarnym” = magazyn sklepu (domyślnie bl_33043),
  *  - „Wysyłka dziś” = domyślnie ten sam magazyn co sklep (towar fizycznie u nas); termin w koszyku liczy moduł Termin wysyłki.
  *
- * Ustawienia i ręczna synchronizacja: WooCommerce → Wysyłka dziś / sklep.
+ * Ustawienia i ręczna synchronizacja: WooCommerce → Termin wysyłki (jedna strona z ustawieniami terminu).
  * Token i katalog Base – z ustawień „Termin wysyłki FOX” (bez ponownego wpisywania).
  *
  * @package foxsklep
@@ -76,8 +76,6 @@ function fx_ls_settings() {
 		'ship_label'  => 'Wysyłka dziś',
 		'store_label' => 'Dostępny w sklepie stacjonarnym',
 		'badge'       => 1,
-		'slow_wh'     => 'bl_47903', // magazyny z długim terminem (towar sprowadzany)
-		'slow_days'   => 10,         // dni robocze do wysyłki, gdy rozmiar jest TYLKO w tych magazynach
 	);
 	$s = get_option( FX_LS_OPT, array() );
 	return array_merge( $d, is_array( $s ) ? $s : array() );
@@ -266,7 +264,7 @@ add_filter( 'woocommerce_available_variation', function ( $data, $parent, $varia
 	$id               = $variation->get_id();
 	$data['fx_ship']  = (int) ( $d['ship'][ $id ] ?? 0 ) > 0;
 	$data['fx_store'] = (int) ( $d['store'][ $id ] ?? 0 ) > 0;
-	$data['fx_slow']  = ! $data['fx_store'] && ! empty( $d['slow'][ $id ] ); // tylko w magazynie z długim terminem
+	$data['fx_slow']  = $data['fx_store'] ? 0 : (int) ( $d['slow'][ $id ] ?? 0 ); // dni do wysyłki, gdy dłużej niż standard (np. Auner)
 	return $data;
 }, 10, 3 );
 
@@ -493,7 +491,10 @@ function fx_ls_sync_step_run( $st, $seconds, $who ) {
 	}
 	$ship_keys  = fx_ls_ship_keys();
 	$store_keys = fx_ls_keys( fx_ls_settings()['store_wh'] );
-	$slow_keys  = fx_ls_keys( fx_ls_settings()['slow_wh'] );
+	// Dni do wysyłki per magazyn z „Termin wysyłki” (jedno miejsce): magazyn spoza listy = „Pozostałe produkty”.
+	$bl_set     = function_exists( 'fox_bl_delivery_get_settings' ) ? fox_bl_delivery_get_settings() : array();
+	$wh_days    = function_exists( 'fox_bl_delivery_parse_warehouses' ) ? fox_bl_delivery_parse_warehouses( $bl_set['warehouse_map'] ?? '' ) : array();
+	$days_other = (int) ( $bl_set['days_other'] ?? 1 );
 	$t0         = microtime( true );
 	$skumap     = get_option( FX_LS_SKUMAP, array() );
 	$skumap     = is_array( $skumap ) ? $skumap : array();
@@ -509,24 +510,18 @@ function fx_ls_sync_step_run( $st, $seconds, $who ) {
 		}
 		return $n;
 	};
-	// Rozmiar TYLKO w magazynach z długim terminem (np. bl_47903): coś tam leży, a w żadnym innym magazynie nic.
-	$slow_only = function ( $stock ) use ( $slow_keys ) {
-		if ( ! $slow_keys ) {
-			return 0;
-		}
-		$slow = 0;
-		$rest = 0;
+	// Termin rozmiaru = najszybszy magazyn, w którym jest na stanie. Zapisujemy tylko dłuższe niż „Pozostałe produkty”
+	// (np. Auner bl_47903 = 10 dni, gdy rozmiaru nie ma na półce ani u Powerbike); 0 = termin standardowy.
+	$slow_only = function ( $stock ) use ( $wh_days, $days_other ) {
+		$min = null;
 		foreach ( (array) $stock as $wk => $q ) {
 			if ( (float) $q <= 0 ) {
 				continue;
 			}
-			if ( in_array( sanitize_key( (string) $wk ), $slow_keys, true ) ) {
-				$slow++;
-			} else {
-				$rest++;
-			}
+			$d   = $wh_days[ sanitize_key( (string) $wk ) ] ?? $days_other;
+			$min = null === $min ? $d : min( $min, $d );
 		}
-		return $slow && ! $rest ? 1 : 0;
+		return null !== $min && $min > $days_other ? (int) $min : 0;
 	};
 
 	while ( microtime( true ) - $t0 < $seconds ) {
@@ -601,6 +596,7 @@ function fx_ls_sync_step_run( $st, $seconds, $who ) {
 					$parts[] = $k . ': ' . $n;
 				}
 				fx_ls_log( 'Stany: koniec, ' . (int) $st['page'] . ' stron. Magazyny z towarem w Base (liczba pozycji): ' . ( $parts ? implode( ', ', $parts ) : 'BRAK' ) );
+				$st['seen_last'] = $seen; // podpowiedź w ustawieniach magazynów
 				fx_ls_log( 'SKU/EAN do dociągnięcia: ' . count( (array) $st['need'] ) . ' produktów' );
 				$st['phase'] = 'data';
 			} else {
@@ -711,7 +707,7 @@ function fx_ls_finish( &$st, $skumap ) {
 			$out['store'][ $id ] = ( $out['store'][ $id ] ?? 0 ) + $row[1];
 		}
 		if ( ! empty( $row[3] ) ) {
-			$out['slow'][ $id ] = 1;
+			$out['slow'][ $id ] = (int) $row[3]; // dni robocze do wysyłki
 		}
 		if ( $parent ) {
 			$out['parent'][ $id ] = $parent;
@@ -776,11 +772,11 @@ add_action( 'wp_ajax_fx_ls_tick', function () {
 } );
 
 /* =====================================================================
- * Panel: WooCommerce → Wysyłka dziś / sklep
+ * Panel: WooCommerce → Termin wysyłki
  * ===================================================================== */
 
 add_action( 'admin_menu', function () {
-	add_submenu_page( 'woocommerce', 'Wysyłka dziś i sklep stacjonarny', 'Wysyłka dziś / sklep', 'manage_woocommerce', 'fx-local-stock', 'fx_ls_admin_page' );
+	add_submenu_page( 'woocommerce', 'Termin wysyłki i stany magazynów', 'Termin wysyłki', 'manage_woocommerce', 'fx-local-stock', 'fx_ls_admin_page' );
 }, 60 );
 
 add_action( 'admin_post_fx_ls_stop', function () {
@@ -816,8 +812,6 @@ add_action( 'admin_post_fx_ls_save', function () {
 			'times'       => sanitize_text_field( $in['times'] ?? '' ),
 			'ship_label'  => sanitize_text_field( $in['ship_label'] ?? '' ),
 			'store_label' => sanitize_text_field( $in['store_label'] ?? '' ),
-			'slow_wh'     => implode( ', ', fx_ls_keys( $in['slow_wh'] ?? '' ) ),
-			'slow_days'   => max( 0, min( 60, (int) ( $in['slow_days'] ?? 10 ) ) ),
 		),
 		false
 	);
@@ -846,7 +840,10 @@ function fx_ls_admin_page() {
 	$running = ! empty( $st['phase'] ) && 'done' !== $st['phase'];
 	?>
 	<div class="wrap">
-		<h1>Wysyłka dziś i sklep stacjonarny</h1>
+		<h1>Termin wysyłki i stany magazynów</h1>
+		<?php if ( function_exists( 'fox_bl_delivery_settings_page' ) ) { fox_bl_delivery_settings_page(); } ?>
+		<hr style="margin:28px 0">
+		<h2>Stany z BaseLinkera („Wysyłka dziś”, sklep stacjonarny, dłuższe terminy)</h2>
 		<p>Sklep w tle pobiera z BaseLinkera stany wybranych magazynów i oznacza produkty: filtry „<?php echo esc_html( $s['ship_label'] ); ?>” i „<?php echo esc_html( $s['store_label'] ); ?>” na listach, etykieta na kafelku, rozmiary do przymierzenia na karcie produktu. Klienci nie odpytują Base – czytają gotową listę.</p>
 		<?php if ( ! empty( $d['stale'] ) ) : ?>
 			<div class="notice notice-error"><p><strong>Lista jest starsza niż 36 h</strong> – synchronizacja z Base nie działa. Do czasu udanej synchronizacji sklep liczy wszystko jako „pozostałe” (wysyłka następnego dnia roboczego), filtry „<?php echo esc_html( $s['ship_label'] ); ?>” i „<?php echo esc_html( $s['store_label'] ); ?>” są ukryte. Sprawdź dziennik poniżej.</p></div>
@@ -865,7 +862,7 @@ function fx_ls_admin_page() {
 			<tr><th>Pozycje z Base na tych magazynach</th><td><?php echo (int) ( $stats['base_items'] ?? 0 ); ?> (powiązane ze sklepem: <?php echo (int) ( $stats['matched'] ?? 0 ); ?>)</td></tr>
 			<tr><th><?php echo esc_html( $s['ship_label'] ); ?></th><td><?php echo (int) ( $stats['ship'] ?? 0 ); ?> produktów / rozmiarów</td></tr>
 			<tr><th><?php echo esc_html( $s['store_label'] ); ?></th><td><?php echo (int) ( $stats['store'] ?? 0 ); ?> produktów / rozmiarów</td></tr>
-			<tr><th>Tylko w magazynie z długim terminem (<?php echo esc_html( $s['slow_wh'] ); ?>)</th><td><?php echo (int) ( $stats['slow'] ?? 0 ); ?> rozmiarów – wysyłka po <?php echo (int) $s['slow_days']; ?> dniach roboczych</td></tr>
+			<tr><th>Z dłuższym terminem (magazyny z tabeli powyżej, np. Auner)</th><td><?php echo (int) ( $stats['slow'] ?? 0 ); ?> rozmiarów</td></tr>
 			<tr><th>Czas</th><td><?php echo (int) ( $stats['seconds'] ?? 0 ); ?> s</td></tr>
 			<?php $err = ! empty( $st['error'] ) ? $st['error'] : ( $stats['error'] ?? '' ); ?>
 			<?php if ( $err ) : ?>
@@ -906,7 +903,6 @@ function fx_ls_admin_page() {
 			<h2>Ustawienia</h2>
 			<table class="form-table" role="presentation">
 				<tr><th>Włączone</th><td><label><input type="checkbox" name="on" value="1" <?php checked( $s['on'] ); ?>> Filtry, etykiety i synchronizacja</label></td></tr>
-				<tr><th><label for="fx_ls_slow">Magazyn z długim terminem</label></th><td><input id="fx_ls_slow" class="regular-text code" name="slow_wh" value="<?php echo esc_attr( $s['slow_wh'] ); ?>"> · wysyłka po <input type="number" name="slow_days" value="<?php echo (int) $s['slow_days']; ?>" min="0" max="60" style="width:70px"> dniach roboczych<p class="description">Rozmiar dostępny <strong>tylko</strong> w tym magazynie (np. <code>bl_47903</code>) – na karcie produktu i w koszyku dłuższy termin. Gdy jest też na półce albo u Powerbike – termin standardowy. Zmiana działa po najbliższej synchronizacji.</p></td></tr>
 				<tr><th><label for="fx_ls_store">Magazyn sklepu stacjonarnego</label></th><td><input id="fx_ls_store" class="regular-text code" name="store_wh" value="<?php echo esc_attr( $s['store_wh'] ); ?>"><p class="description">Klucz magazynu z Base, np. <code>bl_33043</code> (kilka – po przecinku).</p></td></tr>
 				<tr><th><label for="fx_ls_ship">Magazyny „<?php echo esc_html( $s['ship_label'] ); ?>”</label></th><td><input id="fx_ls_ship" class="regular-text code" name="ship_wh" value="<?php echo esc_attr( $s['ship_wh'] ); ?>" placeholder="<?php echo esc_attr( implode( ', ', fx_ls_ship_keys() ) ); ?>"><p class="description">Puste = ten sam magazyn co sklep stacjonarny. Dopisz inne tylko, jeśli towar z nich naprawdę wysyłacie w 24h (teraz: <code><?php echo esc_html( implode( ', ', fx_ls_ship_keys() ) ); ?></code>).</p></td></tr>
 				<tr><th><label for="fx_ls_times">Godziny synchronizacji</label></th><td><input id="fx_ls_times" class="regular-text" name="times" value="<?php echo esc_attr( $s['times'] ); ?>"><p class="description">Czas polski, po przecinku. Sprzedane sztuki znikają z listy od razu po zamówieniu.</p></td></tr>

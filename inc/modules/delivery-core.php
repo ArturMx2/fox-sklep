@@ -53,7 +53,7 @@ function fox_bl_delivery_defaults() {
         'shipping_delay'   => 0,
         'fallback_days'    => -1,
         'cache_minutes'    => 5,
-        'warehouse_map'    => "bl_33043=0\nwarehouse_4011644=0\nbl_36406=0\nbl_43318=1\nbl_47903=7",
+        'warehouse_map'    => "bl_33043=0\nbl_47903=10", // magazyn Base = dni robocze do wysyłki; brak na liście = „Pozostałe produkty"
         'blocked_dates'    => '',
         'show_note'        => 1,
         'show_product_cta' => 1,
@@ -68,14 +68,29 @@ function fox_bl_delivery_get_settings() {
     return wp_parse_args(is_array($saved) ? $saved : [], fox_bl_delivery_defaults());
 }
 
-add_action('admin_menu', function () {
-    add_options_page(
-        'Termin wysyłki FOX',
-        'Termin wysyłki FOX',
-        'manage_options',
-        'fox-bl-delivery-settings',
-        'fox_bl_delivery_settings_page'
-    );
+// Jedna strona w panelu: WooCommerce → Termin wysyłki (ustawienia terminu + stany z Base). Stary adres przekierowuje.
+add_action('admin_init', function () {
+    global $pagenow;
+    if ($pagenow === 'options-general.php' && ($_GET['page'] ?? '') === 'fox-bl-delivery-settings') { // phpcs:ignore
+        wp_safe_redirect(admin_url('admin.php?page=fx-local-stock'));
+        exit;
+    }
+    // Jednorazowo: Auner (bl_47903) – 10 dni roboczych; mapa magazynów to jedyne miejsce z dniami.
+    if (!get_option('fox_bl_wh_v2')) {
+        update_option('fox_bl_wh_v2', 1, false);
+        $s = get_option(FOX_BL_DELIVERY_OPTION);
+        if (is_array($s)) {
+            $map = fox_bl_delivery_parse_warehouses($s['warehouse_map'] ?? '');
+            $old = get_option('fx_ls_settings');
+            $map['bl_47903'] = max(10, (int) ($old['slow_days'] ?? 10));
+            $out = [];
+            foreach ($map as $k => $d) {
+                $out[] = $k . '=' . $d;
+            }
+            $s['warehouse_map'] = implode("\n", $out);
+            update_option(FOX_BL_DELIVERY_OPTION, $s);
+        }
+    }
 });
 
 add_action('admin_init', function () {
@@ -126,15 +141,16 @@ function fox_bl_delivery_sanitize_settings($input) {
 }
 
 function fox_bl_delivery_settings_page() {
-    if (!current_user_can('manage_options')) {
+    if (!current_user_can('manage_woocommerce')) {
         return;
     }
 
     $settings = fox_bl_delivery_get_settings();
+    $seen = function_exists('fx_ls_data') ? (array) (get_option('fx_ls_state', [])['seen_last'] ?? []) : [];
     ?>
-    <div class="wrap">
-        <h1>Termin wysyłki i dostawy – FOX.SKLEP.PL</h1>
-        <p>Termin całego koszyka liczony z listy towaru w sklepie stacjonarnym, którą sklep pobiera z BaseLinkera kilka razy dziennie (WooCommerce → <a href="<?php echo esc_url(admin_url('admin.php?page=fx-local-stock')); ?>">Wysyłka dziś / sklep</a>). Klient nie czeka na BaseLinkera – nic nie jest odpytywane przy przeglądaniu ani w koszyku.</p>
+    <div class="fx-term-settings">
+        <h2>Termin wysyłki i dostawy</h2>
+        <p>Termin liczy się z tabeli magazynów poniżej i z listy stanów, którą sklep pobiera z BaseLinkera kilka razy dziennie (niżej na tej stronie). Klient nie czeka na BaseLinkera – nic nie jest odpytywane przy przeglądaniu ani w koszyku.</p>
 
         <form method="post" action="options.php">
             <?php settings_fields(FOX_BL_DELIVERY_SETTINGS_GROUP); ?>
@@ -198,7 +214,7 @@ function fox_bl_delivery_settings_page() {
                                name="<?php echo esc_attr(FOX_BL_DELIVERY_OPTION); ?>[days_local]"
                                value="<?php echo esc_attr($settings['days_local']); ?>"
                                min="0" max="30" style="width:70px"> dniach roboczych
-                        <p class="description">0 = tego samego dnia (zamówienie przed godziną graniczną). Magazyn sklepu ustawiasz w „Wysyłka dziś / sklep” (teraz: <code><?php echo esc_html(function_exists('fx_ls_settings') ? fx_ls_settings()['store_wh'] : ''); ?></code>).</p>
+                        <p class="description">0 = tego samego dnia (zamówienie przed godziną graniczną). Magazyn sklepu ustawiasz niżej na tej stronie, w ustawieniach stanów (teraz: <code><?php echo esc_html(function_exists('fx_ls_settings') ? fx_ls_settings()['store_wh'] : ''); ?></code>).</p>
                     </td>
                 </tr>
 
@@ -215,7 +231,15 @@ function fox_bl_delivery_settings_page() {
 
                 <input type="hidden" name="<?php echo esc_attr(FOX_BL_DELIVERY_OPTION); ?>[fallback_days]" value="<?php echo esc_attr($settings['fallback_days']); ?>">
                 <input type="hidden" name="<?php echo esc_attr(FOX_BL_DELIVERY_OPTION); ?>[cache_minutes]" value="<?php echo esc_attr($settings['cache_minutes']); ?>">
-                <input type="hidden" name="<?php echo esc_attr(FOX_BL_DELIVERY_OPTION); ?>[warehouse_map]" value="<?php echo esc_attr($settings['warehouse_map']); ?>">
+                <tr>
+                    <th scope="row"><label for="fox_wh_map">Magazyny Base – dni do wysyłki</label></th>
+                    <td>
+                        <textarea id="fox_wh_map" rows="5" class="large-text code" style="max-width:360px"
+                                  name="<?php echo esc_attr(FOX_BL_DELIVERY_OPTION); ?>[warehouse_map]"><?php echo esc_textarea($settings['warehouse_map']); ?></textarea>
+                        <p class="description">Jedna linia: <code>magazyn=dni roboczych</code>, np. <code>bl_33043=0</code> (sklep stacjonarny – tego samego dnia), <code>bl_47903=10</code> (Auner). Rozmiar dostaje termin <strong>najszybszego</strong> magazynu, w którym jest na stanie. Magazyn spoza listy (np. Powerbike) = „Pozostałe produkty” wyżej. Zmiana działa po najbliższej synchronizacji stanów.</p>
+                        <?php if ($seen) : ?><p class="description">Magazyny z towarem w ostatniej synchronizacji (liczba pozycji): <?php echo esc_html(implode(', ', array_map(function ($k, $n) { return $k . ': ' . $n; }, array_keys($seen), $seen))); ?></p><?php endif; ?>
+                    </td>
+                </tr>
 
                 <tr>
                     <th scope="row"><label for="fox_blocked_dates">Dni bez wysyłki</label></th>
@@ -267,7 +291,7 @@ function fox_bl_delivery_settings_page() {
             </table>
 
             <p class="description">Polskie święta ustawowe (także Wielkanoc, Boże Ciało i Wigilia) motyw dolicza do dni bez wysyłki automatycznie.</p>
-            <?php submit_button('Zapisz ustawienia'); ?>
+            <?php submit_button('Zapisz ustawienia terminu'); ?>
         </form>
     </div>
     <?php
@@ -501,7 +525,6 @@ function fox_bl_delivery_get_cart_estimate() {
     // reszta = days_other. Ilość ma znaczenie: 3 szt. w koszyku, 1 w sklepie → termin „pozostałe”.
     $local = function_exists('fx_ls_data') ? (array) (fx_ls_data()['store'] ?? []) : [];
     $slow = function_exists('fx_ls_data') ? (array) (fx_ls_data()['slow'] ?? []) : [];
-    $slow_days = function_exists('fx_ls_settings') ? (int) fx_ls_settings()['slow_days'] : 10;
     $have_sync = function_exists('fx_ls_data') && !empty(fx_ls_data()['at']);
     $worst_days = 0;
     $used_fallback = !$have_sync || !empty(fx_ls_data()['stale']);
@@ -544,7 +567,7 @@ function fox_bl_delivery_get_cart_estimate() {
         $item_days = $is_local ? (int) $settings['days_local'] : (int) $settings['days_other'];
         // Rozmiar tylko w magazynie z długim terminem (np. bl_47903) – dłuższa wysyłka (np. 10 dni roboczych).
         if (!$is_local && $in_store === 0 && !empty($slow[(int) ($line['id'] ?? 0)])) {
-            $item_days = max($item_days, $slow_days);
+            $item_days = max($item_days, (int) $slow[(int) ($line['id'] ?? 0)]);
         }
         $worst_days = max($worst_days, $item_days);
         $cut = $is_local ? $cut_local : $cut_other;

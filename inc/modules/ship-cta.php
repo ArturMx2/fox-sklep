@@ -103,10 +103,12 @@ add_action( 'woocommerce_before_add_to_cart_button', function () {
 	}
 	$state = $product->is_type( 'variable' ) ? ( $local ? 'some' : 'none' ) : ( $local ? 'all' : 'none' );
 	// Produkt prosty tylko w magazynie z długim terminem (np. bl_47903).
+	$slow_days = 0;
 	if ( 'none' === $state && function_exists( 'fx_ls_data' ) ) {
 		$slow_ids = (array) ( fx_ls_data()['slow'] ?? array() );
 		if ( ! $product->is_type( 'variable' ) ) {
-			$state = ! empty( $slow_ids[ $product->get_id() ] ) ? 'slow' : $state;
+			$slow_days = (int) ( $slow_ids[ $product->get_id() ] ?? 0 );
+			$state     = $slow_days ? 'slow' : $state;
 		} else {
 			// Wszystkie dostępne rozmiary tylko w magazynie z długim terminem – dłuższy termin od razu.
 			$avail = array_filter( $product->get_children(), function ( $vid ) {
@@ -114,11 +116,13 @@ add_action( 'woocommerce_before_add_to_cart_button', function () {
 				return $v && $v->is_in_stock() && $v->is_purchasable();
 			} );
 			if ( $avail && ! array_diff( $avail, array_keys( array_filter( $slow_ids ) ) ) ) {
-				$state = 'slow';
+				$state     = 'slow';
+				$slow_days = min( array_map( function ( $vid ) use ( $slow_ids ) {
+					return (int) $slow_ids[ $vid ];
+				}, $avail ) );
 			}
 		}
 	}
-	$slow_days = function_exists( 'fx_ls_settings' ) ? (int) fx_ls_settings()['slow_days'] : 10;
 	/**
 	 * Własny komunikat zamiast terminu (np. przedsprzedaż): [ 'title' => …, 'desc' => … ] albo null.
 	 * Dla wariantów – pole „fx_ship_override” w danych wariantu (ten sam format).
@@ -147,7 +151,7 @@ add_action( 'wp_footer', function () {
 		if (!box) { return; }
 		var t = box.querySelector('[data-fx-ship-title]'), d = box.querySelector('[data-fx-ship-desc]'), c = box.querySelector('[data-fx-ship-count]'), bdg = box.querySelector('[data-fx-ship-badge]');
 		var cpO = (box.dataset.cutoff || '15:00').split(':'), cpL = (box.dataset.cutoffLocal || box.dataset.cutoff || '15:00').split(':'), ch, cm, hol = (box.dataset.holidays || '').split(','), parentOk = box.dataset.available === '1';
-		var dSlow = parseInt(box.dataset.daysSlow || '10', 10), sat = box.dataset.sat === '1', dl = parseInt(box.dataset.daysLocal || '0', 10), dOther = parseInt(box.dataset.daysOther || '1', 10), state = box.dataset.local || 'none', cur = state;
+		var dSlow0 = parseInt(box.dataset.daysSlow || '0', 10), dSlow = dSlow0, sat = box.dataset.sat === '1', dl = parseInt(box.dataset.daysLocal || '0', 10), dOther = parseInt(box.dataset.daysOther || '1', 10), state = box.dataset.local || 'none', cur = state;
 		var ovr = null; try { ovr = box.dataset.override ? JSON.parse(box.dataset.override) : null; } catch (e) {} var ovr0 = ovr;
 		var DN = ['niedziela','poniedziałek','wtorek','środa','czwartek','piątek','sobota'], DW = ['w niedzielę','w poniedziałek','we wtorek','w środę','w czwartek','w piątek','w sobotę'];
 		function two(v) { return (v < 10 ? '0' : '') + v; }
@@ -211,8 +215,8 @@ add_action( 'wp_footer', function () {
 		function hide() { box.hidden = true; }
 		if (window.jQuery) {
 			var $f = jQuery('form.variations_form');
-			$f.on('found_variation', function (e, v) { cur = v && v.fx_store ? 'all' : (v && v.fx_slow ? 'slow' : 'none'); ovr = v && v.fx_ship_override ? v.fx_ship_override : null; (v && v.is_in_stock && v.is_purchasable) ? show() : hide(); });
-			$f.on('reset_data hide_variation', function () { cur = state; ovr = ovr0; parentOk ? show() : hide(); });
+			$f.on('found_variation', function (e, v) { cur = v && v.fx_store ? 'all' : (v && v.fx_slow ? 'slow' : 'none'); dSlow = v && v.fx_slow ? parseInt(v.fx_slow, 10) : dSlow0; ovr = v && v.fx_ship_override ? v.fx_ship_override : null; (v && v.is_in_stock && v.is_purchasable) ? show() : hide(); });
+			$f.on('reset_data hide_variation', function () { cur = state; dSlow = dSlow0; ovr = ovr0; parentOk ? show() : hide(); });
 		}
 		parentOk ? show() : hide();
 		setInterval(update, 30000);

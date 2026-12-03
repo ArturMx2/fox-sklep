@@ -1,5 +1,12 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.56.0 – 2026-12-04
+
+- Termin wysyłki – jedno miejsce: WooCommerce → Termin wysyłki (dawne „Ustawienia → Termin wysyłki FOX” i „WooCommerce → Wysyłka dziś / sklep” na jednej stronie; stary adres przekierowuje).
+- Tabela „Magazyny Base – dni do wysyłki” (magazyn=dni): rozmiar dostaje termin najszybszego magazynu, w którym jest na stanie; magazyn spoza listy (Powerbike) = „Pozostałe produkty”. Podpowiedź z magazynami widzianymi w ostatniej synchronizacji.
+- Auner (bl_47903) = 10 dni roboczych (jednorazowo ustawione w tabeli). Zastępuje osobne pole „Magazyn z długim terminem” z 3.55.0.
+- Karta produktu, koszyk i zamówienie biorą liczbę dni z tabeli (różne magazyny mogą mieć różne terminy).
+
 ## 3.55.0 – 2026-12-03
 
 - Magazyn z długim terminem: rozmiar dostępny TYLKO w magazynie bl_47903 → wysyłka po 10 dniach roboczych (karta produktu, koszyk, zamówienie). Gdy rozmiar jest też na półce albo u Powerbike – termin standardowy.
