@@ -1178,7 +1178,7 @@ add_action( 'wp_enqueue_scripts', function () {
 		'q'      => fx_srch_is_results() ? fx_srch_current_q() : '',
 		'n'      => fx_srch_is_results() ? count( fx_srch_current()['ids'] ) : 0,
 		'ship'   => function_exists( 'fx_ls_settings' ) ? fx_ls_settings()['ship_label'] : 'Wysyłka dziś',
-		'cutoff' => function_exists( 'fox_bl_delivery_get_settings' ) ? fox_bl_delivery_get_settings()['cutoff_time'] : '15:00',
+		'cutoff' => function_exists( 'fox_bl_delivery_get_settings' ) ? ( fox_bl_delivery_get_settings()['cutoff_local'] ?? fox_bl_delivery_get_settings()['cutoff_time'] ) : '15:00', // „Wysyłka dziś” = towar w sklepie
 		'hol'    => function_exists( 'fx_ship_cta_conf' ) ? array_values( (array) fx_ship_cta_conf()['blocked'] ) : array(),
 		'pp'     => max( 1, (int) $GLOBALS['wp_query']->get( 'posts_per_page' ) ),
 	);

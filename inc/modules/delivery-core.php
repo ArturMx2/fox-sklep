@@ -48,7 +48,8 @@ function fox_bl_delivery_defaults() {
     return [
         'api_token'        => '',
         'inventory_id'     => '',
-        'cutoff_time'      => '15:00',
+        'cutoff_time'      => '15:00', // dostawca (Powerbike i inne magazyny)
+        'cutoff_local'     => '16:30', // towar w sklepie stacjonarnym
         'shipping_delay'   => 0,
         'fallback_days'    => -1,
         'cache_minutes'    => 5,
@@ -98,6 +99,11 @@ function fox_bl_delivery_sanitize_settings($input) {
         $cutoff = $defaults['cutoff_time'];
     }
 
+    $cutoff_local = sanitize_text_field($input['cutoff_local'] ?? $defaults['cutoff_local']);
+    if (!preg_match('/^(?:[01]?\d|2[0-3]):[0-5]\d$/', $cutoff_local)) {
+        $cutoff_local = $defaults['cutoff_local'];
+    }
+
     $fallback_days = isset($input['fallback_days']) ? (int) $input['fallback_days'] : $defaults['fallback_days'];
     $fallback_days = max(-1, min(30, $fallback_days));
 
@@ -105,6 +111,7 @@ function fox_bl_delivery_sanitize_settings($input) {
         'api_token'       => sanitize_text_field($input['api_token'] ?? ''),
         'inventory_id'    => sanitize_text_field($input['inventory_id'] ?? ''),
         'cutoff_time'     => $cutoff,
+        'cutoff_local'    => $cutoff_local,
         'shipping_delay'  => max(0, min(30, (int) ($input['shipping_delay'] ?? 0))),
         'fallback_days'   => $fallback_days,
         'cache_minutes'   => max(1, min(60, (int) ($input['cache_minutes'] ?? 5))),
@@ -154,12 +161,22 @@ function fox_bl_delivery_settings_page() {
                 </tr>
 
                 <tr>
-                    <th scope="row"><label for="fox_cutoff_time">Godzina graniczna</label></th>
+                    <th scope="row"><label for="fox_cutoff_local">Godzina graniczna – sklep stacjonarny</label></th>
+                    <td>
+                        <input type="time" id="fox_cutoff_local"
+                               name="<?php echo esc_attr(FOX_BL_DELIVERY_OPTION); ?>[cutoff_local]"
+                               value="<?php echo esc_attr($settings['cutoff_local']); ?>" required>
+                        <p class="description">Towar leżący w sklepie: zamówienie do tej godziny – wysyłka tego samego dnia (etykiety „Wysyłka dziś”, karta produktu, koszyk).</p>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th scope="row"><label for="fox_cutoff_time">Godzina graniczna – dostawca</label></th>
                     <td>
                         <input type="time" id="fox_cutoff_time"
                                name="<?php echo esc_attr(FOX_BL_DELIVERY_OPTION); ?>[cutoff_time]"
                                value="<?php echo esc_attr($settings['cutoff_time']); ?>" required>
-                        <p class="description">Dla FOX ustaw 15:00.</p>
+                        <p class="description">Powerbike i inne magazyny – do tej godziny zamawiamy towar u dostawcy (dla FOX: 15:00).</p>
                     </td>
                 </tr>
 
@@ -493,7 +510,23 @@ function fox_bl_delivery_get_cart_estimate() {
         return null;
     }
 
+    $timezone = new DateTimeZone(FOX_BL_DELIVERY_TIMEZONE);
+    $now = new DateTimeImmutable('now', $timezone);
+    $today = $now->setTime(12, 0, 0);
+    $work_today = fox_bl_delivery_is_business_day($today, $blocked_dates);
+
+    // Osobne godziny graniczne: towar w sklepie stacjonarnym (np. 16:30) i u dostawcy (np. 15:00).
+    $cut_at = function ($hm) use ($now) {
+        [$h, $m] = array_map('intval', explode(':', (string) $hm));
+        return $now->setTime($h, $m, 0);
+    };
+    $cut_local = $cut_at($settings['cutoff_local'] ?? '16:30');
+    $cut_other = $cut_at($settings['cutoff_time']);
+
     $fixed = []; // pozycje z własną datą wysyłki (np. przedsprzedaż – wtyczka przez filtr niżej)
+    $dispatch_date = null;
+    $cutoffs = []; // godziny graniczne, które dziś jeszcze coś zmieniają
+    $per_line = [];
     foreach ($lines as $line) {
         /**
          * Własna data wysyłki pozycji (Y-m-d) albo null = zasady sklepu.
@@ -505,30 +538,29 @@ function fox_bl_delivery_get_cart_estimate() {
             continue;
         }
         $in_store = (int) ($local[(int) ($line['id'] ?? 0)] ?? 0);
-        $item_days = $in_store >= (int) $line['quantity'] ? (int) $settings['days_local'] : (int) $settings['days_other'];
+        $is_local = $in_store >= (int) $line['quantity'];
+        $item_days = $is_local ? (int) $settings['days_local'] : (int) $settings['days_other'];
         $worst_days = max($worst_days, $item_days);
+        $cut = $is_local ? $cut_local : $cut_other;
+        $before = $work_today && $now < $cut;
+        $base = $before ? $today : fox_bl_delivery_next_business_day($today, $blocked_dates);
+        $line_dispatch = fox_bl_delivery_add_business_days($base, $item_days + max(0, (int) $settings['shipping_delay']), $blocked_dates);
+        if (!$dispatch_date || $line_dispatch > $dispatch_date) {
+            $dispatch_date = $line_dispatch;
+        }
+        $per_line[] = [$line_dispatch, $before ? $cut->getTimestamp() : 0];
     }
-
-    $timezone = new DateTimeZone(FOX_BL_DELIVERY_TIMEZONE);
-    $now = new DateTimeImmutable('now', $timezone);
-    $today = $now->setTime(12, 0, 0);
-
-    [$cutoff_hour, $cutoff_minute] = array_map('intval', explode(':', $settings['cutoff_time']));
-    $cutoff_today = $now->setTime($cutoff_hour, $cutoff_minute, 0);
-
-    $can_ship_today = fox_bl_delivery_is_business_day($today, $blocked_dates) && $now < $cutoff_today;
-
-    if ($can_ship_today) {
-        $processing_base = $today;
-    } else {
-        $processing_base = fox_bl_delivery_next_business_day($today, $blocked_dates);
+    // Licznik tylko do godziny, która faktycznie przesuwa termin całego koszyka (pozycje wyznaczające wysyłkę).
+    foreach ($per_line as [$ld, $ts]) {
+        if ($ts && $dispatch_date && $ld->format('Y-m-d') === $dispatch_date->format('Y-m-d')) {
+            $cutoffs[] = $ts;
+        }
     }
-
-    $dispatch_date = fox_bl_delivery_add_business_days(
-        $processing_base,
-        $worst_days + max(0, (int) $settings['shipping_delay']),
-        $blocked_dates
-    );
+    if (!$dispatch_date) { // same pozycje z własną datą
+        $dispatch_date = $work_today && $now < $cut_other ? $today : fox_bl_delivery_next_business_day($today, $blocked_dates);
+    }
+    $can_ship_today = (bool) $cutoffs;
+    $cutoff_today = $cutoffs ? (new DateTimeImmutable('@' . min($cutoffs)))->setTimezone($timezone) : $cut_other;
 
     $preorder = false;
     if ($fixed) {

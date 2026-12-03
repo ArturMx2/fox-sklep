@@ -1,5 +1,14 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.54.0 – 2026-12-03
+
+- Dwie godziny graniczne wysyłki (ustawienia terminu wysyłki):
+  - sklep stacjonarny – domyślnie 16:30 (towar leżący w sklepie wysyłamy tego samego dnia przy zamówieniu do tej godziny);
+  - dostawca (Powerbike i inne magazyny) – 15:00 jak dotąd.
+- Karta produktu: termin i „zamów do …” według źródła rozmiaru (sklep → 16:30, dostawca → 15:00).
+- Koszyk i zamówienie: termin liczony dla każdej pozycji osobno, wysyłka = najpóźniejsza; licznik tylko do godziny, która faktycznie przesuwa termin (koszyk mieszany po 15:00 – bez licznika do 16:30).
+- Etykiety i filtr „Wysyłka dziś” (kategorie, wyszukiwarka) – godzina sklepu stacjonarnego.
+
 ## 3.53.1 – 2026-12-03
 
 - Karta produktu: po godzinie granicznej obok „Wyślemy jutro (…)” nie zostaje pusta plakietka (ukryta plakietka „zamów do” i licznik nie zajmują miejsca).

@@ -195,7 +195,7 @@ add_filter( 'fx_filter_switches', function ( $sw, $term ) {
 		$base = remove_query_arg( array( $param, 'paged' ), fx_filter_base_url() );
 		$note = '';
 		if ( 'ship' === $kind && function_exists( 'fox_bl_delivery_get_settings' ) ) {
-			$note = 'przy zamówieniu do ' . fox_bl_delivery_get_settings()['cutoff_time'];
+			$note = 'przy zamówieniu do ' . ( fox_bl_delivery_get_settings()['cutoff_local'] ?? fox_bl_delivery_get_settings()['cutoff_time'] );
 		}
 		if ( 'store' === $kind ) {
 			$note = trim( fx_mod( 'store_city' ) . ( fx_mod( 'store_hours_text' ) ? ' · ' . fx_mod( 'store_hours_text' ) : '' ), ' ·' );
@@ -232,7 +232,7 @@ add_action( 'wp_footer', function () {
 	if ( is_admin() || ! fx_ls_settings()['on'] || false === mb_stripos( fx_ls_settings()['ship_label'], 'dziś' ) ) {
 		return;
 	}
-	$cut = function_exists( 'fox_bl_delivery_get_settings' ) ? fox_bl_delivery_get_settings()['cutoff_time'] : '15:00';
+	$cut = function_exists( 'fox_bl_delivery_get_settings' ) ? ( fox_bl_delivery_get_settings()['cutoff_local'] ?? fox_bl_delivery_get_settings()['cutoff_time'] ) : '15:00'; // „Wysyłka dziś” = towar w sklepie
 	$hol = function_exists( 'fx_ship_cta_conf' ) ? fx_ship_cta_conf()['blocked'] : array();
 	?>
 	<script>

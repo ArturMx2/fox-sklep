@@ -62,12 +62,13 @@ function fx_ship_cta_conf() {
 		$s               = fox_bl_delivery_get_settings();
 		$conf['on']      = ! empty( $s['show_product_cta'] );
 		$conf['cutoff']  = $s['cutoff_time'];
+		$conf['cutoff_local'] = $s['cutoff_local'] ?? $s['cutoff_time'];
 		$conf['blocked'] = function_exists( 'fox_bl_delivery_parse_blocked_dates' ) ? array_keys( fox_bl_delivery_parse_blocked_dates( $s['blocked_dates'] ) ) : array();
 		$conf['days_local'] = (int) ( $s['days_local'] ?? 0 );
 		$conf['days_other'] = (int) ( $s['days_other'] ?? 1 );
 		$conf['sat']        = ! empty( $s['saturday_locker'] );
 	}
-	$conf += array( 'days_local' => 0, 'days_other' => 1, 'sat' => true );
+	$conf += array( 'days_local' => 0, 'days_other' => 1, 'sat' => true, 'cutoff_local' => $conf['cutoff'] );
 	$y               = (int) wp_date( 'Y' );
 	$conf['blocked'] = array_values( array_unique( array_merge( $conf['blocked'], fx_pl_holidays( $y ), fx_pl_holidays( $y + 1 ) ) ) );
 	return $conf;
@@ -107,7 +108,7 @@ add_action( 'woocommerce_before_add_to_cart_button', function () {
 	 */
 	$override = $product->is_type( 'variable' ) ? null : apply_filters( 'fx_ship_cta_override', null, $product );
 	?>
-	<div class="fx-ship" id="fx-ship" data-cutoff="<?php echo esc_attr( $conf['cutoff'] ); ?>" data-holidays="<?php echo esc_attr( implode( ',', $conf['blocked'] ) ); ?>" data-available="<?php echo $ok ? '1' : '0'; ?>" data-local="<?php echo esc_attr( $state ); ?>" data-days-local="<?php echo (int) $conf['days_local']; ?>" data-days-other="<?php echo (int) $conf['days_other']; ?>" data-sat="<?php echo $conf['sat'] ? '1' : '0'; ?>"<?php echo $override ? ' data-override="' . esc_attr( wp_json_encode( $override ) ) . '"' : ''; ?> aria-live="polite"<?php echo $ok ? '' : ' hidden'; ?>>
+	<div class="fx-ship" id="fx-ship" data-cutoff="<?php echo esc_attr( $conf['cutoff'] ); ?>" data-cutoff-local="<?php echo esc_attr( $conf['cutoff_local'] ); ?>" data-holidays="<?php echo esc_attr( implode( ',', $conf['blocked'] ) ); ?>" data-available="<?php echo $ok ? '1' : '0'; ?>" data-local="<?php echo esc_attr( $state ); ?>" data-days-local="<?php echo (int) $conf['days_local']; ?>" data-days-other="<?php echo (int) $conf['days_other']; ?>" data-sat="<?php echo $conf['sat'] ? '1' : '0'; ?>"<?php echo $override ? ' data-override="' . esc_attr( wp_json_encode( $override ) ) . '"' : ''; ?> aria-live="polite"<?php echo $ok ? '' : ' hidden'; ?>>
 		<span class="fx-ship__icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h10v9h-10zM13.5 9h3.4l3.1 3.2v3.3h-6.5z"/><circle cx="7" cy="17.3" r="1.7"/><circle cx="17" cy="17.3" r="1.7"/></svg></span>
 		<div class="fx-ship__body">
 			<div class="fx-ship__top"><p class="fx-ship__title" data-fx-ship-title>Wysyłka w 1–2 dni robocze</p><span class="fx-ship__badge" data-fx-ship-badge hidden></span></div>
@@ -128,7 +129,7 @@ add_action( 'wp_footer', function () {
 		var box = document.getElementById('fx-ship');
 		if (!box) { return; }
 		var t = box.querySelector('[data-fx-ship-title]'), d = box.querySelector('[data-fx-ship-desc]'), c = box.querySelector('[data-fx-ship-count]'), bdg = box.querySelector('[data-fx-ship-badge]');
-		var cp = (box.dataset.cutoff || '15:00').split(':'), ch = parseInt(cp[0] || '15', 10), cm = parseInt(cp[1] || '0', 10), hol = (box.dataset.holidays || '').split(','), parentOk = box.dataset.available === '1';
+		var cpO = (box.dataset.cutoff || '15:00').split(':'), cpL = (box.dataset.cutoffLocal || box.dataset.cutoff || '15:00').split(':'), ch, cm, hol = (box.dataset.holidays || '').split(','), parentOk = box.dataset.available === '1';
 		var sat = box.dataset.sat === '1', dl = parseInt(box.dataset.daysLocal || '0', 10), dOther = parseInt(box.dataset.daysOther || '1', 10), state = box.dataset.local || 'none', cur = state;
 		var ovr = null; try { ovr = box.dataset.override ? JSON.parse(box.dataset.override) : null; } catch (e) {} var ovr0 = ovr;
 		var DN = ['niedziela','poniedziałek','wtorek','środa','czwartek','piątek','sobota'], DW = ['w niedzielę','w poniedziałek','we wtorek','w środę','w czwartek','w piątek','w sobotę'];
@@ -165,6 +166,7 @@ add_action( 'wp_footer', function () {
 				return;
 			}
 			box.classList.remove('is-pre');
+			var cp = cur === 'none' ? cpO : cpL; ch = parseInt(cp[0] || '15', 10); cm = parseInt(cp[1] || '0', 10); // sklep stacjonarny – późniejsza godzina graniczna
 			var x = now(), today = D(x.date), cut = ch * 3600 + cm * 60, before = work(today) && x.s < cut;
 			var base = before ? today : nextBiz(today);
 			var days = cur === 'none' ? dOther : dl;
