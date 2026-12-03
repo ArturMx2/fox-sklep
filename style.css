@@ -2,7 +2,7 @@
 Theme Name: FOX.SKLEP.PL
 Theme URI: https://fox.sklep.pl/
 Description: Własny motyw dla FOX.SKLEP.PL na WooCommerce. Biała baza, duże zdjęcia, moduł Zbuduj komplet. Nie zmienia adresów URL ani treści – wyświetla istniejące opisy kategorii i produktów.
-Version: 3.52.0
+Version: 3.53.0
 GitHub Theme URI: https://github.com/ArturMx2/fox-sklep
 Primary Branch: main
 Requires at least: 6.3
@@ -1549,6 +1549,7 @@ html.fx-added-open{overflow:hidden}
 .fox-delivery-alert__content{flex:1;min-width:0}
 .fox-delivery-alert__headline{margin:0 0 3px;font-size:15px;line-height:1.35;font-weight:700}
 .fox-delivery-alert__delivery{font-size:13.5px;line-height:1.45;color:var(--fx-ink-2)}
+.fox-delivery-alert__alt{font-size:12.5px;color:var(--fx-muted)}
 .fox-delivery-alert__delivery strong{color:var(--fx-ink)}
 .fox-delivery-alert__note{margin-top:5px;font-size:12px;line-height:1.4;color:var(--fx-muted)}
 .fox-delivery-countdown{display:inline-block;margin-left:8px;color:#16692e;font-size:12.5px;font-weight:700;white-space:nowrap}

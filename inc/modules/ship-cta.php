@@ -65,8 +65,9 @@ function fx_ship_cta_conf() {
 		$conf['blocked'] = function_exists( 'fox_bl_delivery_parse_blocked_dates' ) ? array_keys( fox_bl_delivery_parse_blocked_dates( $s['blocked_dates'] ) ) : array();
 		$conf['days_local'] = (int) ( $s['days_local'] ?? 0 );
 		$conf['days_other'] = (int) ( $s['days_other'] ?? 1 );
+		$conf['sat']        = ! empty( $s['saturday_locker'] );
 	}
-	$conf += array( 'days_local' => 0, 'days_other' => 1 );
+	$conf += array( 'days_local' => 0, 'days_other' => 1, 'sat' => true );
 	$y               = (int) wp_date( 'Y' );
 	$conf['blocked'] = array_values( array_unique( array_merge( $conf['blocked'], fx_pl_holidays( $y ), fx_pl_holidays( $y + 1 ) ) ) );
 	return $conf;
@@ -106,7 +107,7 @@ add_action( 'woocommerce_before_add_to_cart_button', function () {
 	 */
 	$override = $product->is_type( 'variable' ) ? null : apply_filters( 'fx_ship_cta_override', null, $product );
 	?>
-	<div class="fx-ship" id="fx-ship" data-cutoff="<?php echo esc_attr( $conf['cutoff'] ); ?>" data-holidays="<?php echo esc_attr( implode( ',', $conf['blocked'] ) ); ?>" data-available="<?php echo $ok ? '1' : '0'; ?>" data-local="<?php echo esc_attr( $state ); ?>" data-days-local="<?php echo (int) $conf['days_local']; ?>" data-days-other="<?php echo (int) $conf['days_other']; ?>"<?php echo $override ? ' data-override="' . esc_attr( wp_json_encode( $override ) ) . '"' : ''; ?> aria-live="polite"<?php echo $ok ? '' : ' hidden'; ?>>
+	<div class="fx-ship" id="fx-ship" data-cutoff="<?php echo esc_attr( $conf['cutoff'] ); ?>" data-holidays="<?php echo esc_attr( implode( ',', $conf['blocked'] ) ); ?>" data-available="<?php echo $ok ? '1' : '0'; ?>" data-local="<?php echo esc_attr( $state ); ?>" data-days-local="<?php echo (int) $conf['days_local']; ?>" data-days-other="<?php echo (int) $conf['days_other']; ?>" data-sat="<?php echo $conf['sat'] ? '1' : '0'; ?>"<?php echo $override ? ' data-override="' . esc_attr( wp_json_encode( $override ) ) . '"' : ''; ?> aria-live="polite"<?php echo $ok ? '' : ' hidden'; ?>>
 		<span class="fx-ship__icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h10v9h-10zM13.5 9h3.4l3.1 3.2v3.3h-6.5z"/><circle cx="7" cy="17.3" r="1.7"/><circle cx="17" cy="17.3" r="1.7"/></svg></span>
 		<div class="fx-ship__body">
 			<div class="fx-ship__top"><p class="fx-ship__title" data-fx-ship-title>Wysyłka w 1–2 dni robocze</p><span class="fx-ship__badge" data-fx-ship-badge hidden></span></div>
@@ -128,7 +129,7 @@ add_action( 'wp_footer', function () {
 		if (!box) { return; }
 		var t = box.querySelector('[data-fx-ship-title]'), d = box.querySelector('[data-fx-ship-desc]'), c = box.querySelector('[data-fx-ship-count]'), bdg = box.querySelector('[data-fx-ship-badge]');
 		var cp = (box.dataset.cutoff || '15:00').split(':'), ch = parseInt(cp[0] || '15', 10), cm = parseInt(cp[1] || '0', 10), hol = (box.dataset.holidays || '').split(','), parentOk = box.dataset.available === '1';
-		var dl = parseInt(box.dataset.daysLocal || '0', 10), dOther = parseInt(box.dataset.daysOther || '1', 10), state = box.dataset.local || 'none', cur = state;
+		var sat = box.dataset.sat === '1', dl = parseInt(box.dataset.daysLocal || '0', 10), dOther = parseInt(box.dataset.daysOther || '1', 10), state = box.dataset.local || 'none', cur = state;
 		var ovr = null; try { ovr = box.dataset.override ? JSON.parse(box.dataset.override) : null; } catch (e) {} var ovr0 = ovr;
 		var DN = ['niedziela','poniedziałek','wtorek','środa','czwartek','piątek','sobota'], DW = ['w niedzielę','w poniedziałek','we wtorek','w środę','w czwartek','w piątek','w sobotę'];
 		function two(v) { return (v < 10 ? '0' : '') + v; }
@@ -146,6 +147,7 @@ add_action( 'wp_footer', function () {
 		function work(dt) { var w = dt.getUTCDay(); return w !== 0 && w !== 6 && hol.indexOf(S(dt)) === -1; }
 		function addBiz(dt, n) { var r = new Date(dt.getTime()); while (n > 0) { r.setUTCDate(r.getUTCDate() + 1); if (work(r)) { n--; } } return r; }
 		function nextBiz(dt) { return addBiz(dt, 1); }
+		function lockerDay(ship) { var r = new Date(ship.getTime()); do { r.setUTCDate(r.getUTCDate() + 1); } while (r.getUTCDay() === 0 || hol.indexOf(S(r)) !== -1); return r; }
 		function short(dt) { return two(dt.getUTCDate()) + '.' + two(dt.getUTCMonth() + 1); }
 		function pl(n, a, b, cc) { var l = n % 10, ll = n % 100; return n === 1 ? a : (l >= 2 && l <= 4 && !(ll >= 12 && ll <= 14) ? b : cc); }
 		function when(dt, today) {
@@ -166,14 +168,16 @@ add_action( 'wp_footer', function () {
 			var x = now(), today = D(x.date), cut = ch * 3600 + cm * 60, before = work(today) && x.s < cut;
 			var base = before ? today : nextBiz(today);
 			var days = cur === 'none' ? dOther : dl;
-			var ship = addBiz(base, days), dlv = addBiz(ship, 1), shipToday = S(ship) === x.date;
+			var ship = addBiz(base, days), dlv = addBiz(ship, 1), lk = sat ? lockerDay(ship) : dlv, shipToday = S(ship) === x.date;
 			box.classList.toggle('is-today', shipToday);
 			if (cur === 'some') {
 				t.textContent = shipToday ? 'Część rozmiarów wyślemy jeszcze dziś' : 'Część rozmiarów wyślemy ' + when(ship, today);
 				d.textContent = 'Wybierz rozmiar – pokażemy dokładny termin wysyłki i dostawy.';
 			} else {
 				t.textContent = shipToday ? 'Wyślemy jeszcze dziś' : 'Wyślemy ' + when(ship, today);
-				d.textContent = 'Przewidywana dostawa: ' + DN[dlv.getUTCDay()] + ', ' + short(dlv) + '.' + (cur === 'all' ? ' Produkt jest w naszym sklepie stacjonarnym.' : '');
+				d.textContent = (S(lk) !== S(dlv)
+					? 'Dostawa do Paczkomatu: ' + DN[lk.getUTCDay()] + ', ' + short(lk) + ' (kurierem: ' + DN[dlv.getUTCDay()] + ', ' + short(dlv) + ').'
+					: 'Przewidywana dostawa: ' + DN[dlv.getUTCDay()] + ', ' + short(dlv) + '.') + (cur === 'all' ? ' Produkt jest w naszym sklepie stacjonarnym.' : '');
 			}
 			if (before) {
 				bdg.textContent = 'zamów do ' + two(ch) + ':' + two(cm); bdg.hidden = false;

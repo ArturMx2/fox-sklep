@@ -58,6 +58,7 @@ function fox_bl_delivery_defaults() {
         'show_product_cta' => 1,
         'days_local'       => 0, // towar w sklepie stacjonarnym (lista z synchronizacji Base)
         'days_other'       => 1, // pozostałe produkty
+        'saturday_locker'  => 1, // wysyłka w piątek → dostawa do Paczkomatu w sobotę (kurier – w poniedziałek)
     ];
 }
 
@@ -113,6 +114,7 @@ function fox_bl_delivery_sanitize_settings($input) {
         'show_product_cta' => !empty($input['show_product_cta']) ? 1 : 0,
         'days_local'      => max(0, min(30, (int) ($input['days_local'] ?? $defaults['days_local']))),
         'days_other'      => max(0, min(30, (int) ($input['days_other'] ?? $defaults['days_other']))),
+        'saturday_locker' => !empty($input['saturday_locker']) ? 1 : 0,
     ];
 }
 
@@ -230,6 +232,19 @@ function fox_bl_delivery_settings_page() {
                             Pokaż nad przyciskiem „Dodaj do koszyka” termin wysyłki i dostawy.
                         </label>
                         <p class="description">Konkretny dzień wysyłki dla wybranego rozmiaru (z listy towaru w sklepie), z licznikiem do godziny granicznej.</p>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th scope="row">Sobota w Paczkomacie</th>
+                    <td>
+                        <label>
+                            <input type="checkbox"
+                                   name="<?php echo esc_attr(FOX_BL_DELIVERY_OPTION); ?>[saturday_locker]"
+                                   value="1" <?php checked(!empty($settings['saturday_locker'])); ?>>
+                            Paczka wysłana w piątek trafia do Paczkomatu w sobotę.
+                        </label>
+                        <p class="description">Dotyczy wszystkich produktów (sklep stacjonarny i dostawca). Kurier – bez dostaw w sobotę (dostawa w poniedziałek). Sobota z listy dni wolnych (święto) – bez dostawy.</p>
                     </td>
                 </tr>
             </table>
@@ -373,6 +388,32 @@ function fox_bl_delivery_add_business_days(DateTimeImmutable $date, $days, array
     return $result;
 }
 
+/** Dzień doręczenia do Paczkomatu: dzień po wysyłce, także w sobotę (bez niedziel i świąt). */
+function fox_bl_delivery_locker_day(DateTimeImmutable $dispatch, array $blocked_dates) {
+    $d = $dispatch->modify('+1 day');
+    while ((int) $d->format('N') === 7 || !empty($blocked_dates[$d->format('Y-m-d')])) {
+        $d = $d->modify('+1 day');
+    }
+    return $d;
+}
+
+/** Wybrana metoda dostawy: 'locker' (Paczkomat), 'courier' (inna) albo '' (jeszcze nie wybrana). */
+function fox_bl_delivery_chosen_kind() {
+    if (!function_exists('WC') || !WC()->session) {
+        return '';
+    }
+    $chosen = (array) WC()->session->get('chosen_shipping_methods', []);
+    $first = (string) reset($chosen);
+    if ($first === '') {
+        return '';
+    }
+    return fox_bl_delivery_is_locker_method($first) ? 'locker' : 'courier';
+}
+
+function fox_bl_delivery_is_locker_method($method_id) {
+    return (bool) preg_match('/paczkomat|parcel_machine|easypack|parcel_locker|locker/i', (string) $method_id);
+}
+
 function fox_bl_delivery_get_cart_lines() {
     $lines = [];
 
@@ -430,7 +471,8 @@ function fox_bl_delivery_get_cart_estimate() {
     $settings = fox_bl_delivery_get_settings();
     $cart_hash = method_exists(WC()->cart, 'get_cart_hash') ? WC()->cart->get_cart_hash() : md5(wp_json_encode(WC()->cart->get_cart()));
     $settings_hash = md5(wp_json_encode($settings));
-    $cache_key = $cart_hash . '|' . $settings_hash;
+    $kind = fox_bl_delivery_chosen_kind();
+    $cache_key = $cart_hash . '|' . $settings_hash . '|' . $kind;
 
     if (isset($request_cache[$cache_key])) {
         return $request_cache[$cache_key];
@@ -498,7 +540,10 @@ function fox_bl_delivery_get_cart_estimate() {
         }
     }
 
-    $delivery_date = fox_bl_delivery_add_business_days($dispatch_date, 1, $blocked_dates);
+    $delivery_courier = fox_bl_delivery_add_business_days($dispatch_date, 1, $blocked_dates);
+    $delivery_locker = !empty($settings['saturday_locker']) ? fox_bl_delivery_locker_day($dispatch_date, $blocked_dates) : $delivery_courier;
+    // Termin do pokazania: wybrana metoda; przed wyborem – najszybszy (Paczkomat), a oba w komunikacie.
+    $delivery_date = $kind === 'courier' ? $delivery_courier : $delivery_locker;
 
     $request_cache[$cache_key] = [
         'preorder'         => $preorder,
@@ -506,6 +551,9 @@ function fox_bl_delivery_get_cart_estimate() {
         'dispatch_days'    => $worst_days,
         'dispatch_date'    => $dispatch_date,
         'delivery_date'    => $delivery_date,
+        'delivery_locker'  => $delivery_locker,
+        'delivery_courier' => $delivery_courier,
+        'kind'             => $kind,
         'ships_today'      => $dispatch_date->format('Y-m-d') === $today->format('Y-m-d'),
         'cutoff_timestamp' => $can_ship_today ? $cutoff_today->getTimestamp() : 0,
         'used_fallback'    => $used_fallback,
@@ -593,13 +641,27 @@ function fox_bl_delivery_render_alert($compact = false) {
         $note = '<div class="fox-delivery-alert__note">Termin uwzględnia najwolniejszy produkt w koszyku. Doręczenie zależy od przewoźnika.</div>';
     }
 
+    // Paczkomat w sobotę, kurier w poniedziałek – gdy terminy się różnią, mówimy wprost, który jest który.
+    $loc = $estimate['delivery_locker'] ?? $delivery_date;
+    $cou = $estimate['delivery_courier'] ?? $delivery_date;
+    $kind = (string) ($estimate['kind'] ?? '');
+    if ($loc->format('Y-m-d') === $cou->format('Y-m-d')) {
+        $dlv = 'Przewidywana dostawa: <strong>' . esc_html(fox_bl_delivery_polish_date($delivery_date)) . '</strong>';
+    } elseif ($kind === 'locker') {
+        $dlv = 'Przewidywana dostawa do Paczkomatu: <strong>' . esc_html(fox_bl_delivery_polish_date($loc)) . '</strong>';
+    } elseif ($kind === 'courier') {
+        $dlv = 'Przewidywana dostawa kurierem: <strong>' . esc_html(fox_bl_delivery_polish_date($cou)) . '</strong>'
+            . '<br><span class="fox-delivery-alert__alt">Do Paczkomatu już: ' . esc_html(fox_bl_delivery_polish_date($loc)) . '</span>';
+    } else {
+        $dlv = 'Przewidywana dostawa: <strong>Paczkomat – ' . esc_html(fox_bl_delivery_polish_date($loc)) . '</strong>'
+            . '<br><span class="fox-delivery-alert__alt">kurierem – ' . esc_html(fox_bl_delivery_polish_date($cou)) . '</span>';
+    }
+
     return '<div class="fox-delivery-alert ' . esc_attr($class) . '">'
         . '<div class="fox-delivery-alert__icon" aria-hidden="true">' . fox_bl_delivery_icon_svg('delivery') . '</div>'
         . '<div class="fox-delivery-alert__content">'
         . '<div class="fox-delivery-alert__headline">' . esc_html($headline) . '</div>'
-        . '<div class="fox-delivery-alert__delivery">Przewidywana dostawa: <strong>'
-        . esc_html(fox_bl_delivery_polish_date($delivery_date))
-        . '</strong>' . $countdown . '</div>'
+        . '<div class="fox-delivery-alert__delivery">' . $dlv . $countdown . '</div>'
         . $note
         . '</div></div>';
 }
@@ -674,6 +736,15 @@ add_action('woocommerce_checkout_create_order', function ($order, $data) {
         $order->update_meta_data('szacowana_wysylka', 'Termin wymaga potwierdzenia');
         $order->update_meta_data('szacowana_dostawa', 'Termin wymaga potwierdzenia');
         return;
+    }
+
+    // Termin dostawy według metody zapisanej w zamówieniu (Paczkomat – także sobota, kurier – dzień roboczy).
+    foreach ($order->get_shipping_methods() as $ship_item) {
+        $is_locker = fox_bl_delivery_is_locker_method($ship_item->get_method_id() . ':' . $ship_item->get_instance_id() . ' ' . $ship_item->get_name());
+        if (!empty($estimate['delivery_locker']) && !empty($estimate['delivery_courier'])) {
+            $estimate['delivery_date'] = $is_locker ? $estimate['delivery_locker'] : $estimate['delivery_courier'];
+        }
+        break;
     }
 
     $dispatch = fox_bl_delivery_polish_date($estimate['dispatch_date']);

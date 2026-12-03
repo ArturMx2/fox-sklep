@@ -1,5 +1,13 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.53.0 – 2026-12-03
+
+- Termin dostawy: sobota w Paczkomacie. Paczka wysłana w piątek (sklep stacjonarny – zamówienie w piątek do 15:00; dostawca – zamówienie w czwartek do 15:00) trafia do Paczkomatu w sobotę; kurier bez sobót (poniedziałek). Niedziele i święta pomijane.
+  - Karta produktu: „Dostawa do Paczkomatu: sobota, 06.12 (kurierem: poniedziałek, 08.12)”, gdy terminy się różnią.
+  - Koszyk i zamówienie: termin dla wybranej metody („…do Paczkomatu” / „…kurierem” + „Do Paczkomatu już: …”); przed wyborem – oba.
+  - Zamówienie: zapisany termin dostawy według metody z zamówienia (Paczkomat / kurier).
+  - Ustawienie „Sobota w Paczkomacie” w ustawieniach terminu wysyłki (domyślnie włączone).
+
 ## 3.52.0 – 2026-12-02
 
 - Przeceny → „Starsza kolekcja – stały rabat”: rabat X% dla produktów dodanych do sklepu ponad N dni temu (domyślnie 365), bez wykluczonych kategorii (domyślnie ochraniacze moto i rower, z podkategoriami) i bonów.
