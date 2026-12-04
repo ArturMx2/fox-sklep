@@ -1,5 +1,13 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.57.0 – 2026-12-04
+
+- Mini baner „Dłuższy czas oczekiwania” dla produktów sprowadzanych od dostawcy (magazyn z dłuższym terminem w tabeli, np. Auner = 10 dni):
+  - karta produktu: pomarańczowe pole terminu + dopisek z liczbą dni (po wyborze takiego rozmiaru),
+  - koszyk, zamówienie, mini koszyk i okno „dodano do koszyka”: baner z listą tych produktów,
+  - strona „Dziękujemy” i mail z potwierdzeniem: ta sama informacja (pole zamówienia „termin_oczekiwanie”),
+  - w panelu zamówienia pozycja oznaczona „sprowadzany od dostawcy (X dni rob.)”.
+
 ## 3.56.0 – 2026-12-04
 
 - Termin wysyłki – jedno miejsce: WooCommerce → Termin wysyłki (dawne „Ustawienia → Termin wysyłki FOX” i „WooCommerce → Wysyłka dziś / sklep” na jednej stronie; stary adres przekierowuje).

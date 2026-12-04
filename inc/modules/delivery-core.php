@@ -552,6 +552,7 @@ function fox_bl_delivery_get_cart_estimate() {
     $dispatch_date = null;
     $cutoffs = []; // godziny graniczne, które dziś jeszcze coś zmieniają
     $per_line = [];
+    $wait = []; // pozycje z dłuższym terminem (np. Auner) – osobny komunikat dla klienta
     foreach ($lines as $line) {
         /**
          * Własna data wysyłki pozycji (Y-m-d) albo null = zasady sklepu.
@@ -568,6 +569,10 @@ function fox_bl_delivery_get_cart_estimate() {
         // Rozmiar tylko w magazynie z długim terminem (np. bl_47903) – dłuższa wysyłka (np. 10 dni roboczych).
         if (!$is_local && $in_store === 0 && !empty($slow[(int) ($line['id'] ?? 0)])) {
             $item_days = max($item_days, (int) $slow[(int) ($line['id'] ?? 0)]);
+            if ($item_days > (int) $settings['days_other']) {
+                $wp = wc_get_product((int) $line['id']);
+                $wait[] = ['name' => $wp ? wp_strip_all_tags($wp->get_name()) : (string) $line['variant_sku'], 'days' => $item_days];
+            }
         }
         $worst_days = max($worst_days, $item_days);
         $cut = $is_local ? $cut_local : $cut_other;
@@ -618,6 +623,7 @@ function fox_bl_delivery_get_cart_estimate() {
         'ships_today'      => $dispatch_date->format('Y-m-d') === $today->format('Y-m-d'),
         'cutoff_timestamp' => $can_ship_today ? $cutoff_today->getTimestamp() : 0,
         'used_fallback'    => $used_fallback,
+        'wait'             => $wait,
     ];
 
     return $request_cache[$cache_key];
@@ -724,7 +730,31 @@ function fox_bl_delivery_render_alert($compact = false) {
         . '<div class="fox-delivery-alert__headline">' . esc_html($headline) . '</div>'
         . '<div class="fox-delivery-alert__delivery">' . $dlv . $countdown . '</div>'
         . $note
-        . '</div></div>';
+        . '</div></div>'
+        . fox_bl_delivery_wait_banner($estimate['wait'] ?? [], $compact);
+}
+
+/**
+ * Mini baner „Dłuższy czas oczekiwania” – produkty sprowadzane od dostawcy (magazyn z dłuższym terminem, np. Auner).
+ * Klient widzi, które pozycje wydłużają termin całego zamówienia.
+ */
+function fox_bl_delivery_wait_banner(array $wait, $compact = false) {
+    if (!$wait) {
+        return '';
+    }
+    $days = max(array_column($wait, 'days'));
+    $txt = 'Sprowadzamy od dostawcy – wysyłka w ok. ' . $days . ' ' . ($days === 1 ? 'dzień roboczy' : 'dni roboczych') . '. Termin całego zamówienia uwzględnia ' . (count($wait) > 1 ? 'te produkty' : 'ten produkt') . '.';
+    $list = '';
+    if (!$compact) {
+        $names = array_slice(array_unique(array_column($wait, 'name')), 0, 5);
+        $list = '<ul class="fx-wait__list"><li>' . implode('</li><li>', array_map('esc_html', $names)) . '</li></ul>';
+        $txt .= ' Jeśli zależy Ci na czasie, wybierz inny rozmiar lub zadzwoń – sprawdzimy dostępność.';
+    }
+    return '<div class="fx-wait" role="note">'
+        . '<span class="fx-wait__icon" aria-hidden="true">' . fox_bl_delivery_icon_svg('clock') . '</span>'
+        . '<div class="fx-wait__body"><strong class="fx-wait__title">Dłuższy czas oczekiwania</strong>'
+        . $list
+        . '<span class="fx-wait__text">' . esc_html($txt) . '</span></div></div>';
 }
 
 add_action('woocommerce_before_cart_totals', function () {
@@ -824,6 +854,10 @@ add_action('woocommerce_checkout_create_order', function ($order, $data) {
     $order->update_meta_data('termin_deklaracja', $headline . ' · Przewidywana dostawa: ' . $delivery);
     $order->update_meta_data('_fox_declared_at', $now->format('Y-m-d H:i'));
     $order->update_meta_data('_fox_declared_rule', !empty($estimate['cutoff_timestamp']) ? 'przed godziną graniczną' : 'po godzinie granicznej / dzień wolny');
+    if (!empty($estimate['wait'])) {
+        $wd = max(array_column($estimate['wait'], 'days'));
+        $order->update_meta_data('termin_oczekiwanie', 'Dłuższy czas oczekiwania (produkt sprowadzany od dostawcy, ok. ' . $wd . ' dni roboczych): ' . implode(', ', array_unique(array_column($estimate['wait'], 'name'))));
+    }
     if (!empty($estimate['used_fallback'])) {
         $order->update_meta_data('_fox_declared_note', 'Brak synchronizacji ze sklepem stacjonarnym – wszystko liczone jako „pozostałe”.');
     }
@@ -836,7 +870,11 @@ add_action('woocommerce_checkout_create_order_line_item', function ($item, $cart
         return;
     }
     $local = function_exists('fx_ls_data') ? (int) (fx_ls_data()['store'][$product->get_id()] ?? 0) : 0;
-    $item->add_meta_data('_fx_ship_src', $local >= (int) $item->get_quantity() ? 'sklep' : 'pozostale', true);
+    $slowd = function_exists('fx_ls_data') ? (int) (fx_ls_data()['slow'][$product->get_id()] ?? 0) : 0;
+    $item->add_meta_data('_fx_ship_src', $local >= (int) $item->get_quantity() ? 'sklep' : ($local === 0 && $slowd > 0 ? 'dostawca' : 'pozostale'), true);
+    if ($local === 0 && $slowd > 0) {
+        $item->add_meta_data('_fx_wait_days', $slowd, true);
+    }
 }, 20, 4);
 
 add_action('woocommerce_admin_order_data_after_shipping_address', function ($order) {
@@ -868,7 +906,7 @@ add_action('woocommerce_admin_order_data_after_shipping_address', function ($ord
     foreach ($order->get_items() as $item) {
         $src = $item->get_meta('_fx_ship_src');
         if ($src) {
-            $rows[] = esc_html($item->get_name()) . ' ×' . (int) $item->get_quantity() . ' – ' . ('sklep' === $src ? '<strong>w sklepie stacjonarnym</strong>' : ('przedsprzedaz' === $src ? '<strong>przedsprzedaż</strong>' . ($item->get_meta('_fxpo_date') ? ' (dostawa do nas ok. ' . esc_html($item->get_meta('_fxpo_date')) . ')' : '') : 'pozostałe'));
+            $rows[] = esc_html($item->get_name()) . ' ×' . (int) $item->get_quantity() . ' – ' . ('sklep' === $src ? '<strong>w sklepie stacjonarnym</strong>' : ('dostawca' === $src ? '<strong>sprowadzany od dostawcy</strong> (' . (int) $item->get_meta('_fx_wait_days') . ' dni rob.)' : ('przedsprzedaz' === $src ? '<strong>przedsprzedaż</strong>' . ($item->get_meta('_fxpo_date') ? ' (dostawa do nas ok. ' . esc_html($item->get_meta('_fxpo_date')) . ')' : '') : 'pozostałe')));
         }
     }
     if ($rows) {
@@ -903,6 +941,10 @@ add_action('woocommerce_thankyou', function ($order_id) {
         . '<div class="fox-delivery-alert__content"><div class="fox-delivery-alert__headline">' . $parts[0] . '</div>'
         . (isset($parts[1]) ? '<div class="fox-delivery-alert__delivery">' . $parts[1] . '</div>' : '')
         . '</div></div>'; // phpcs:ignore WordPress.Security.EscapeOutput
+    $w = (string) wc_get_order($order_id)->get_meta('termin_oczekiwanie');
+    if ($w) {
+        echo '<div class="fx-wait" role="note" style="margin:-12px 0 24px"><span class="fx-wait__icon" aria-hidden="true">' . fox_bl_delivery_icon_svg('clock') . '</span><div class="fx-wait__body"><strong class="fx-wait__title">Dłuższy czas oczekiwania</strong><span class="fx-wait__text">' . esc_html(preg_replace('/^Dłuższy czas oczekiwania /u', '', $w)) . '</span></div></div>'; // phpcs:ignore WordPress.Security.EscapeOutput
+    }
 }, 5);
 
 add_action('woocommerce_email_order_meta', function ($order, $sent_to_admin, $plain_text) {
@@ -910,9 +952,13 @@ add_action('woocommerce_email_order_meta', function ($order, $sent_to_admin, $pl
     if (!$d) {
         return;
     }
+    $w = $order instanceof WC_Order ? (string) $order->get_meta('termin_oczekiwanie') : '';
     if ($plain_text) {
-        echo "\n" . str_replace(' · ', "\n", $d) . "\n";
+        echo "\n" . str_replace(' · ', "\n", $d) . "\n" . ($w ? $w . "\n" : '');
         return;
     }
     echo '<p style="margin:0 0 16px;padding:12px 14px;background:#f4f3f0;border-left:4px solid #111"><strong>' . implode('</strong><br>', array_map('esc_html', explode(' · ', $d))) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput
+    if ($w) {
+        echo '<p style="margin:-8px 0 16px;padding:10px 14px;background:#fff6e0;border-left:4px solid #d08a00;color:#5c3d00">' . esc_html($w) . '</p>';
+    }
 }, 15, 3);

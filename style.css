@@ -2,7 +2,7 @@
 Theme Name: FOX.SKLEP.PL
 Theme URI: https://fox.sklep.pl/
 Description: Własny motyw dla FOX.SKLEP.PL na WooCommerce. Biała baza, duże zdjęcia, moduł Zbuduj komplet. Nie zmienia adresów URL ani treści – wyświetla istniejące opisy kategorii i produktów.
-Version: 3.56.0
+Version: 3.57.0
 GitHub Theme URI: https://github.com/ArturMx2/fox-sklep
 Primary Branch: main
 Requires at least: 6.3
@@ -1822,3 +1822,19 @@ html.fx-added-open{overflow:hidden}
   .fx-wa__btn{width:54px;height:54px}
 }
 @media print{.fx-wa{display:none}}
+
+/* Dłuższy czas oczekiwania (produkt sprowadzany od dostawcy, np. Auner) – 3.57.0 */
+.fx-ship.is-slow{background:#fffaf0;border-color:#f0dcae;border-left-color:#d08a00}
+.fx-ship.is-slow .fx-ship__icon{color:#b37400}
+.fx-ship__wait{margin:10px 0 0;padding:8px 11px;border-radius:9px;background:#fff1cf;color:#5c3d00;font-size:13px;line-height:1.45}
+.fx-ship__wait strong{display:block;margin-bottom:1px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#8a5a00}
+.fx-ship__wait[hidden]{display:none}
+.fx-wait{display:flex;align-items:flex-start;gap:10px;width:100%;box-sizing:border-box;margin:-8px 0 16px;padding:11px 14px;border:1px solid #f0dcae;border-left:4px solid #d08a00;border-radius:12px;background:#fffaf0;color:#5c3d00;text-align:left}
+.fx-wait__icon{flex:0 0 auto;color:#b37400;margin-top:1px}
+.fx-wait__icon svg{display:block}
+.fx-wait__body{flex:1;min-width:0;font-size:13px;line-height:1.45}
+.fx-wait__title{display:block;margin-bottom:2px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#8a5a00}
+.fx-wait__list{margin:2px 0 4px;padding-left:18px;font-weight:600;color:#3d2900}
+.fx-wait__list li{margin:0}
+.fx-wait__text{display:block}
+.widget_shopping_cart .fx-wait,.fx-added .fx-wait{margin:-6px 0 14px;padding:9px 12px}
