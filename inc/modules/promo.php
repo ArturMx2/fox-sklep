@@ -3,7 +3,10 @@
  * Przeceny – kampania (np. Black Week) z trzema progami rabatu:
  *  1) wyprzedaż Powerbike (status „Wyprzedaż” w importerze na airoh, dopasowanie po SKU / EAN) – np. −30%,
  *  2) półka – rozmiary leżące w sklepie stacjonarnym (stany z „Wysyłka dziś / sklep”) – np. −30%,
- *  3) pozostałe produkty – np. −20% (0 = bez rabatu).
+ *  3) pozostałe produkty – np. −20% (0 = bez rabatu),
+ *  4) Auner – rozmiary dostępne tylko u dostawcy z dłuższym terminem (magazyny z tabeli „Termin wysyłki”,
+ *     dziś Auner bl_47903 = 10 dni; lista „slow” z modułu stanów) – osobny rabat, domyślnie 0 = bez rabatu.
+ *     Zastępuje pozostałe progi (także wyprzedaż Powerbike i Starszą kolekcję) – decyduje tylko ta rubryka.
  * Wariant dostaje największy pasujący rabat, liczony od ceny regularnej; głębsza istniejąca promocja
  * (np. z „Przecen Powerbike”) zostaje. Ceny nie są zapisywane w produktach – po końcu kampanii wracają same.
  * W koszyku rabat półki obejmuje tylko tyle sztuk, ile leży na półce; reszta dostaje swój próg.
@@ -29,6 +32,7 @@ function fx_promo_settings() {
 			'pct_pb'    => 30,
 			'pct_shelf' => 30,
 			'pct_rest'  => 20,
+			'pct_auner' => 0,    // rozmiary tylko u Auner (dłuższy termin) – 0 = bez rabatu
 			'ex_ids'    => array(),
 			'ex_cats'   => array(),
 			'stack'     => 0,
@@ -47,7 +51,7 @@ function fx_promo_settings() {
 		$s = array_merge( $d, is_array( $v ) ? $v : array() );
 		$s['ex_ids']  = array_map( 'intval', (array) $s['ex_ids'] );
 		$s['ex_cats'] = array_map( 'intval', (array) $s['ex_cats'] );
-		foreach ( array( 'pct_pb', 'pct_shelf', 'pct_rest', 'old_pct' ) as $k ) {
+		foreach ( array( 'pct_pb', 'pct_shelf', 'pct_rest', 'pct_auner', 'old_pct' ) as $k ) {
 			$s[ $k ] = max( 0, min( 90, (float) $s[ $k ] ) );
 		}
 		$s['old_days']  = max( 30, (int) $s['old_days'] );
@@ -72,7 +76,7 @@ function fx_promo_active() {
 		$from = fx_promo_ts( $s['from'] );
 		$to   = fx_promo_ts( $s['to'] );
 		$now  = time();
-		$on   = ! empty( $s['on'] ) && max( $s['pct_pb'], $s['pct_shelf'], $s['pct_rest'] ) > 0
+		$on   = ! empty( $s['on'] ) && max( $s['pct_pb'], $s['pct_shelf'], $s['pct_rest'], $s['pct_auner'] ) > 0
 			&& ( ! $from || $now >= $from ) && ( ! $to || $now < $to );
 	}
 	return $on;
@@ -156,6 +160,65 @@ function fx_promo_shelf_qty( $id ) {
 		return 0;
 	}
 	return max( 0, (int) ( fx_ls_data()['store'][ (int) $id ] ?? 0 ) );
+}
+
+/**
+ * Rozmiar dostępny tylko u dostawcy z dłuższym terminem (Auner): lista „slow” z modułu stanów –
+ * najszybszy magazyn ze stanem ma więcej dni niż „Pozostałe produkty” (np. Auner bl_47903 = 10 dni).
+ */
+function fx_promo_is_auner( $id ) {
+	if ( ! function_exists( 'fx_ls_data' ) ) {
+		return false;
+	}
+	return (int) ( fx_ls_data()['slow'][ (int) $id ] ?? 0 ) > 0;
+}
+
+/**
+ * Produkty główne (i proste), których WSZYSTKIE dostępne rozmiary są tylko u Auner – do listy „Tylko promocje”.
+ *
+ * @return array [ parent_id => true ]
+ */
+function fx_promo_auner_only_parents() {
+	static $out = null;
+	if ( null !== $out ) {
+		return $out;
+	}
+	$out = array();
+	if ( ! function_exists( 'fx_ls_data' ) ) {
+		return $out;
+	}
+	global $wpdb;
+	$d    = fx_ls_data();
+	$slow = array();
+	foreach ( (array) $d['slow'] as $id => $days ) {
+		if ( (int) $days > 0 ) {
+			$slow[ (int) $id ] = (int) ( $d['parent'][ $id ] ?? $id );
+		}
+	}
+	$parents = array();
+	foreach ( $slow as $id => $p ) {
+		if ( $p === $id ) {
+			$out[ $p ] = true; // produkt prosty
+		} else {
+			$parents[ $p ] = true;
+		}
+	}
+	foreach ( array_chunk( array_keys( $parents ), 500 ) as $chunk ) {
+		$in   = implode( ',', array_map( 'intval', $chunk ) );
+		$rows = $wpdb->get_results( "SELECT p.ID, p.post_parent FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_stock_status' AND m.meta_value IN ('instock','onbackorder') WHERE p.post_type = 'product_variation' AND p.post_status = 'publish' AND p.post_parent IN ({$in})" ); // phpcs:ignore
+		$all  = array_fill_keys( array_map( 'intval', $chunk ), true );
+		foreach ( (array) $rows as $r ) {
+			if ( ! isset( $slow[ (int) $r->ID ] ) ) {
+				$all[ (int) $r->post_parent ] = false; // jest rozmiar dostępny gdzie indziej
+			}
+		}
+		foreach ( $all as $p => $only ) {
+			if ( $only ) {
+				$out[ $p ] = true;
+			}
+		}
+	}
+	return $out;
 }
 
 /** Warianty / produkty proste ze statusem „Wyprzedaż” w Powerbike. */
@@ -248,7 +311,7 @@ function fx_promo_brand_ok( $parent_id, $title = null ) {
 
 /**
  * Rabat dla wariantu / produktu prostego: [ procent, źródło, procent bez półki ].
- * Źródła: 'pb' | 'shelf' | 'rest' (kampania), 'old' | 'oldshelf' (Starsza kolekcja; 'oldshelf' – tylko sztuki z półki).
+ * Źródła: 'pb' | 'shelf' | 'rest' | 'auner' (kampania), 'old' | 'oldshelf' (Starsza kolekcja; 'oldshelf' – tylko sztuki z półki).
  * [0, '', 0] = bez rabatu. Wygrywa największy rabat.
  */
 function fx_promo_rule( $product ) {
@@ -286,6 +349,11 @@ function fx_promo_rule( $product ) {
 	}
 	if ( $old && 'shelf' === $s['old_scope'] && $on_shelf ) {
 		$cand['oldshelf'] = $s['old_pct'];
+	}
+	// Auner (tylko u dostawcy z dłuższym terminem): osobna rubryka zamiast pozostałych progów.
+	if ( ( $camp || $old ) && fx_promo_is_auner( $id ) ) {
+		$cand = ( $camp && $s['pct_auner'] > 0 ) ? array( 'auner' => $s['pct_auner'] ) : array();
+		$alt  = $cand ? $s['pct_auner'] : 0;
 	}
 	if ( ! $cand ) {
 		return $none;
@@ -352,7 +420,7 @@ add_filter( 'woocommerce_get_variation_prices_hash', function ( $hash ) {
 	if ( fx_promo_any() ) {
 		$s      = fx_promo_settings();
 		$pb     = get_option( FX_PROMO_PB, array() );
-		$hash[] = 'fxpromo|' . ( fx_promo_active() ? 1 : 0 ) . '|' . md5( wp_json_encode( array( $s['pct_pb'], $s['pct_shelf'], $s['pct_rest'], $s['ex_ids'], $s['ex_cats'], $s['brands'], $s['rounding'], fx_promo_old_on() ? array( $s['old_pct'], $s['old_days'], $s['old_scope'], fx_promo_old_ex_cats(), wp_date( 'Y-m-d' ) ) : 0 ) ) ) . '|' . (int) ( $pb['at'] ?? 0 ) . '|' . ( function_exists( 'fx_ls_data' ) ? (int) fx_ls_data()['at'] : 0 );
+		$hash[] = 'fxpromo|' . ( fx_promo_active() ? 1 : 0 ) . '|' . md5( wp_json_encode( array( $s['pct_pb'], $s['pct_shelf'], $s['pct_rest'], $s['pct_auner'], $s['ex_ids'], $s['ex_cats'], $s['brands'], $s['rounding'], fx_promo_old_on() ? array( $s['old_pct'], $s['old_days'], $s['old_scope'], fx_promo_old_ex_cats(), wp_date( 'Y-m-d' ) ) : 0 ) ) ) . '|' . (int) ( $pb['at'] ?? 0 ) . '|' . ( function_exists( 'fx_ls_data' ) ? (int) fx_ls_data()['at'] : 0 );
 	}
 	return $hash;
 } );
@@ -396,6 +464,9 @@ add_filter( 'fx_sale_ids', function ( $ids ) {
 							$cand[ (int) $p ] = null;
 						}
 					}
+					if ( $s['pct_auner'] > 0 ) {
+						$cand += array_fill_keys( array_keys( fx_promo_auner_only_parents() ), null );
+					}
 				}
 				foreach ( array_chunk( array_keys( $cand ), 500 ) as $chunk ) {
 					update_object_term_cache( $chunk, 'product' ); // marki i kategorie jednym zapytaniem na partię
@@ -419,6 +490,10 @@ add_filter( 'fx_sale_ids', function ( $ids ) {
 						}
 					}
 				}
+			}
+			// Produkty dostępne wyłącznie u Auner, gdy rubryka Auner = 0% – bez rabatu, więc nie w „Tylko promocje”.
+			if ( ! ( $act && $s['pct_auner'] > 0 ) ) {
+				$extra = array_diff( $extra, array_keys( fx_promo_auner_only_parents() ) );
 			}
 			$extra = array_values( array_unique( $extra ) );
 			set_transient( $key, $extra, HOUR_IN_SECONDS );
@@ -647,6 +722,7 @@ add_action( 'admin_post_fx_promo', function () {
 				'pct_pb'    => $num( $in['pct_pb'] ?? 0 ),
 				'pct_shelf' => $num( $in['pct_shelf'] ?? 0 ),
 				'pct_rest'  => $num( $in['pct_rest'] ?? 0 ),
+				'pct_auner' => $num( $in['pct_auner'] ?? 0 ),
 				'ex_ids'    => array_values( array_filter( array_map( 'absint', (array) ( $in['ex_ids'] ?? array() ) ) ) ),
 				'ex_cats'   => array_values( array_filter( array_map( 'absint', (array) ( $in['ex_cats'] ?? array() ) ) ) ),
 				'stack'     => empty( $in['stack'] ) ? 0 : 1,
@@ -748,6 +824,14 @@ function fx_promo_page() {
 				<tr><th>Półka (sklep stacjonarny)</th><td><input type="number" name="pct_shelf" value="<?php echo esc_attr( $s['pct_shelf'] ); ?>" min="0" max="90" step="0.5" style="width:80px"> %
 					<p class="description">Rozmiary leżące w sklepie (teraz: <?php echo (int) $shelf; ?>, stany z <?php echo esc_html( $fmt( $d['at'] ?? 0 ) ); ?>). W koszyku – tylko tyle sztuk, ile leży na półce.</p></td></tr>
 				<tr><th>Pozostałe produkty</th><td><input type="number" name="pct_rest" value="<?php echo esc_attr( $s['pct_rest'] ); ?>" min="0" max="90" step="0.5" style="width:80px"> %<p class="description">Wszystko inne (0 = bez rabatu).</p></td></tr>
+				<?php
+				$fx_slow_n = 0;
+				foreach ( (array) ( $d['slow'] ?? array() ) as $q ) {
+					$fx_slow_n += $q > 0 ? 1 : 0;
+				}
+				?>
+				<tr><th>Auner (dłuższy termin)</th><td><input type="number" name="pct_auner" value="<?php echo esc_attr( $s['pct_auner'] ); ?>" min="0" max="90" step="0.5" style="width:80px"> %
+					<p class="description">Rozmiary dostępne tylko u Auner – czyli w magazynach z dłuższym terminem w tabeli „Termin wysyłki” (dziś bl_47903), gdy nie ma ich na półce ani u Powerbike (teraz: <?php echo (int) $fx_slow_n; ?>, stany z <?php echo esc_html( $fmt( $d['at'] ?? 0 ) ); ?>). Ta rubryka zastępuje pozostałe progi – także wyprzedaż Powerbike i Starszą kolekcję. <strong>0 = bez rabatu.</strong></p></td></tr>
 				<tr><th>Tylko marki</th><td><input type="text" name="brands" value="<?php echo esc_attr( $s['brands'] ); ?>" class="regular-text"><p class="description">Po przecinku, np. „FOX”. Marka z pola marki produktu albo atrybutu „Marka”, a gdy produkt jej nie ma – z nazwy. Puste = wszystkie marki.</p></td></tr>
 				<tr><th>Wyklucz produkty</th><td>
 					<select class="wc-product-search" multiple style="width:100%;max-width:600px" name="ex_ids[]" data-placeholder="Szukaj produktu…" data-action="woocommerce_json_search_products">

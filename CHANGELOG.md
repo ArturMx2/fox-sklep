@@ -1,5 +1,9 @@
 # Zmiany w motywie FOX.SKLEP.PL
 
+## 3.57.1 – 2026-12-04
+
+- Przeceny: rubryka „Auner (dłuższy termin)” – osobny rabat kampanii dla rozmiarów dostępnych tylko u Auner (magazyny z dłuższym terminem w tabeli „Termin wysyłki”, dziś bl_47903). Zastępuje pozostałe progi (wyprzedaż Powerbike, pozostałe produkty, Starsza kolekcja). Domyślnie 0% = bez rabatu. (Przeniesione z 3.56.1 na 3.57.0.)
+
 ## 3.57.0 – 2026-12-04
 
 - Mini baner „Dłuższy czas oczekiwania” dla produktów sprowadzanych od dostawcy (magazyn z dłuższym terminem w tabeli, np. Auner = 10 dni):
